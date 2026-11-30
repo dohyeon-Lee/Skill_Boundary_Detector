@@ -42,18 +42,26 @@ def pipeline(recipe, settings, phase, component):
     cls = SkillExpertConfig if component == 'VSA' else SkillAuxConfig
     names = {field.name for field in fields(cls)}
     params = {key: decode(value) for key, value in settings.items() if key in names}
+    if 'optimizer_betas' in params:
+        params['optimizer_betas'] = tuple(params['optimizer_betas'])
     checkpoint = settings.get('vsa_checkpoint_path' if component == 'VSA' else 'predictor_checkpoint_path')
     if phase == 'ft':
         source = json.loads((Path(checkpoint) / 'config.json').read_text())
+        if component == 'VSA':
+            source = cls._migrate_legacy_config(source)
         # Architecture/quantiles/reader geometry are PT-owned; only documented FT
         # adaptation and training controls below may replace source fields.
         inherited = {key: value for key, value in source.items() if key in names}
         inherited.update({key: value for key, value in params.items() if key.startswith(('transition_jitter_', 'skill_predictor_'))})
         for key in ('skillvla_backbone', 'groot_base_path', 'tokenizer_path', 'fsq_path', 'gradient_checkpointing',
                     'vlm_checkpointing', 'vision_checkpointing', 'action_expert_checkpointing', 'skill_planner_checkpointing',
-                    'training_batch_size', 'dataset_source_lineage', 'run_suffix_lineage'):
+                    'training_batch_size', 'dataset_source_lineage', 'run_suffix_lineage',
+                    'groot_optimizer_grouping', 'optimizer_betas', 'optimizer_eps',
+                    'optimizer_weight_decay', 'optimizer_grad_clip_norm'):
             if key in params:
                 inherited[key] = params[key]
+        if component == 'VSA' and 'groot_use_bf16' in params:
+            inherited['groot_use_bf16'] = params['groot_use_bf16']
         params = inherited
         if component == 'VSA':
             params.update(newtask_ft_enabled=True,
@@ -92,6 +100,62 @@ def pipeline(recipe, settings, phase, component):
         wandb=WandBConfig(enable=settings['wandb_enable'], project=settings['wandb_project']))
 
 
+def resume_config(cfg, last, component):
+    from lerobot.configs.train import TrainPipelineConfig
+    source = json.loads(last.read_text())['policy']
+    if source.get('skillvla_backbone', 'pi05') != cfg.policy.skillvla_backbone:
+        raise ValueError('Existing output belongs to another backbone')
+    if (component == 'VSA' and source.get('groot_fullskill_position_encoding', 'legacy_none') !=
+            cfg.policy.groot_fullskill_position_encoding):
+        raise ValueError('Existing output uses a different full-skill position encoding; use a new output run')
+    if (component == 'VSA' and source.get('groot_vsa_adapter_revision', 'legacy_v0') !=
+            cfg.policy.groot_vsa_adapter_revision):
+        raise ValueError('Existing output uses a different GR00T VSA adapter revision; start a fresh PT run')
+    if (component == 'VSA' and source.get('groot_bottleneck_readout_revision', 'legacy_v0') !=
+            cfg.policy.groot_bottleneck_readout_revision):
+        raise ValueError('Existing output uses a different GR00T bottleneck/readout revision; start a fresh PT run')
+    if component == 'VSA' and source.get('groot_uv_conditioning', 'attention') != cfg.policy.groot_uv_conditioning:
+        raise ValueError('Existing output uses different GR00T UV conditioning; start a fresh PT run')
+    if component == 'VSA' and source.get('groot_training_revision', 'legacy_v0') != cfg.policy.groot_training_revision:
+        raise ValueError('Existing output uses a different GR00T training revision; start a fresh PT run')
+    if component == 'VSA' and source.get('groot_native_settings', {}) != cfg.policy.groot_native_settings:
+        raise ValueError('Existing output uses a different GR00T native processing contract')
+    if component == 'VSA':
+        for key, default in (('groot_bottleneck_bridge', 'native'), ('groot_bridge_heads', 8),
+                             ('groot_bridge_gate_init', 0.01), ('bspline_gripper_action', False)):
+            if source.get(key, default) != getattr(cfg.policy, key):
+                raise ValueError(f'Existing GR00T output uses different {key}; start a fresh PT run')
+    if (component == 'VSA' and source.get('vlm_termination_proprio_conditioning', 'none') !=
+            cfg.policy.vlm_termination_proprio_conditioning):
+        raise ValueError('Existing output uses different termination proprio conditioning; use a separate output run')
+    if component == 'VSA' and source.get('groot_use_bf16', False) != cfg.policy.groot_use_bf16:
+        raise ValueError('Existing output uses different GR00T compute precision; use a fresh output run')
+    if cfg.policy.skillvla_backbone.startswith('groot_'):
+        fields = ('groot_optimizer_grouping', 'optimizer_lr', 'optimizer_betas', 'optimizer_eps',
+                  'optimizer_weight_decay', 'optimizer_grad_clip_norm', 'scheduler_mode', 'scheduler_warmup_steps')
+        mismatches = []
+        for key in fields:
+            previous = source.get(key, 'legacy' if key == 'groot_optimizer_grouping' else None)
+            current = getattr(cfg.policy, key)
+            if key == 'optimizer_betas':
+                previous = tuple(previous) if previous is not None else None
+            if previous != current:
+                mismatches.append(key)
+        if mismatches:
+            raise ValueError('Existing GR00T output uses a different optimizer/scheduler recipe ('
+                             + ', '.join(mismatches) + '); use a fresh output instead of silently restoring the old settings')
+    restored = TrainPipelineConfig.from_pretrained(last, cli_args=['--resume=true'])
+    if component == 'VSA':
+        # Nested draccus decode does not call standalone policy migration.
+        restored.policy.groot_fullskill_position_encoding = source.get(
+            'groot_fullskill_position_encoding', 'legacy_none')
+        restored.policy.groot_vsa_adapter_revision = source.get('groot_vsa_adapter_revision', 'legacy_v0')
+        restored.policy.groot_bottleneck_readout_revision = source.get('groot_bottleneck_readout_revision', 'legacy_v0')
+        restored.policy.groot_uv_conditioning = source.get('groot_uv_conditioning', 'attention')
+        restored.policy.groot_training_revision = source.get('groot_training_revision', 'legacy_v0')
+    return restored
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--config', required=True, type=Path)
@@ -106,12 +170,9 @@ def main():
         return
     last = cfg.output_dir / 'checkpoints/last/pretrained_model/train_config.json'
     if last.is_file():
-        source = json.loads(last.read_text())
-        if source['policy'].get('skillvla_backbone', 'pi05') != recipe['skillvla_backbone']:
-            raise ValueError('Existing output belongs to another backbone')
         # Shared trainer restores optimizer/RNG/processors as well as weights.
         sys.argv = [sys.argv[0], '--config_path=' + str(last), '--resume=true']
-        cfg = TrainPipelineConfig.from_pretrained(last, cli_args=['--resume=true'])
+        cfg = resume_config(cfg, last, args.component)
     else:
         sys.argv = [sys.argv[0]]
     from lerobot.scripts.lerobot_train import train

@@ -1,89 +1,43 @@
-# pi05 FT closed-loop eval — ./submit_eval.sh, shared engine in ../../PT/eval/src.
-# project_root / outputs_root / partition / qos / exclude come from configs/global_config.yaml.
-
-# Where each stage's runs live under {outputs_root}/.
+# LIBERO-10 task당 5에피소드로 FT한 pi0.5의 5K 체크포인트 평가.
+# GPU 종류와 QoS는 global/server 설정 상속.
 pi05_outputs_root: pi05_PT
 pi05_ft_outputs_root: pi05_FT
 pi05_tokenizer: models/paligemma-3b-pt-224-tokenizer
 
-# Every models[] entry inherits these; per-entry keys override.
 model_defaults:
-  stage: FT                  # PT → {outputs_root}/pi05_PT ; FT → {outputs_root}/pi05_FT
-  checkpoint: "005000"       # step folder, or "last" = greatest numeric step
-
-# One panel per entry. All panels roll out the SAME tasks / init states; with >1 panel the per-task
-# videos are stitched into one labelled grid (side_by_side/). label 생략 → model_dir 차이 토큰 자동.
-# Proprio grounding is read from each checkpoint and applied to its rollouts automatically.
+  stage: FT
+  checkpoint: "005000"
 models:
-  # IID/cyclic/sequence checkpoints share this evaluator; select runs and steps here.
-  # checkpoint 에 목록을 주면 체크포인트마다 패널이 생긴다 (PT eval / FT eval 과 같은 방식).
-  # 여러 모델을 함께 비교할 때는 모든 항목이 같은 순서의 같은 목록을 써야 한다.
-  - {model_dir: bs16_libero_10_full_1_PT100k, checkpoint: "005000", label: FT}
+  - {model_dir: bs16_libero_10_full_5_PT100k, checkpoint: "005000", label: pi05_full5_FT5k}
 
-  # - {model_dir: bs16_libero_90_full_full_base, stage: PT, checkpoint: "030000", label: batch16}
-
-
-# 비우면 자동: 단일 → {model_dir}_{checkpoint}_{target}_offset{n}, 다중 → compare_{labels}_{target}_offset{n}.
-output_name: "FT_pi05_5k_init_state_rand_x3"
-
-# true: 같은 output 폴더에서 이미 끝난 (panel, worker) 청크는 건너뛰고 나머지만 실행.
-# false: 그 폴더의 이전 청크 요약을 지우고 처음부터.
+output_name: pi05_ft5k_ep5_r10_successstop
 resume: true
 
-target_task: libero_10       # libero_90 | libero_10 | libero_goal | ...
+target_task: libero_10
 task_ids: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
-
-# 롤아웃 초기 상태. 둘 중 하나:
-#   episode_exact: false → LIBERO 벤치마크 init state를 episode_offset 번째부터 사용.
-#   episode_exact: true  → stage1_eval과 같은 방식. 데이터셋 데모의 장면을 그대로 재현하는
-#     {dataset_root}/skillvla_dataset/{dataset_source}/eval_init_states.npz 를 사용하고, 태스크의
-#     k번째 롤아웃은 그 태스크의 k번째 매칭 에피소드에서 시작. Stage-1 결과와 같은 장면에서 비교하려면 true.
-#     매칭 에피소드가 n_episodes보다 적은 태스크는 빠짐. episode_offset은 0이어야 함.
+n_episodes: 10
 oracle:
   episode_exact: false
-  dataset_source: libero_10_full_1      # target_task의 데모가 들어있는 SkillVLA source
-  # true: 매칭 데모가 n_episodes 보다 적은 태스크는 그 데모들을 반복해서 채운다 (태스크당 데모 1개인
-  # FT 데이터셋에서도 모든 태스크를 평가). false 면 그런 태스크는 평가에서 빠진다.
+  dataset_source: libero_10_full_5
   repeat_episodes: false
-episode_offset: 0           # episode_exact: false 일 때만 사용
+episode_offset: 0
+random_range: 1.0
 
-# 1.0: 기존 init state 그대로. >1: 가동 물체의 workspace XY 영역을 중심 기준 배율 확대.
-# 예: 2.0 → 폭 2배. 고정 설비/회전/높이/목표 영역은 유지. exact=false, offset=0 필요.
-# 생성한 초기 상태를 체크포인트들이 공유. 출력명에 범위가 없으면 _range3 등 자동 추가.
-random_range: 3.0
-
-eval_num_gpus: 1
-eval_max_workers_per_gpu: 8
-n_episodes: 10
+# Yonsei: GPU 4개, GPU당 독립 worker 1개.
+eval_num_gpus: 4
+eval_max_workers_per_gpu: 1
 eval_batch_size: 1
 max_parallel_tasks: 1
-n_action_steps: 5
+n_action_steps: 10          # 환경 성공 시 즉시 종료; 별도 termination head 없음
 
 video:
-  enable: true               # false: success metrics + chart only (no rendering / stitching)
+  enable: true
   max_per_task: 5
   frame_stride: 2
   fps: 10
-  show_wrist: false          # false: rollout view only; true: add the wrist camera input panel
-  grid_columns: 0            # panels per row in the stitched grid (0 = one row)
+  show_wrist: false
+  grid_columns: 0
 
-# One merged W&B run per panel (success chart + overall pc_success); workers do not log.
 logging:
-  wandb: {enable: true, project: VLA_eval}
-
-# memory: HOST RAM for ALL workers packed on the GPU. Each pi05 worker holds ~15-20G (weights +
-# LIBERO sim) and peaks higher while loading; the node-local venv in /dev/shm is charged too.
-slurm: {gres: "gpu:1", cpus: 48, memory: 192G, time: "3:00:00"}
-
-# This evaluation only: BIG pools, without changing other modules' global profile.
-train_qos: big_qos
-train_partition:
-  - suma_rtx4090
-  - base_suma_rtx3090
-  - dell_rtx3090
-  - big_suma_rtx3090
-  - gigabyte_a5000
-  - gigabyte_a6000
-  - suma_a6000
-  - asus_6000ada
-train_exclude_nodes: [node05, node02, node24, node14, node17, node23, node54]
+  wandb: {enable: true, project: VLA_NewTask_FT_eval}
+slurm: {gres: "gpu:1", cpus: 8, memory: 64G, time: "3:00:00"}

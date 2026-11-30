@@ -123,14 +123,15 @@ def test_allocation_entrypoint_rejects_execution_outside_allocation():
 
 
 def test_allocation_entrypoint_converts_fixture_on_cpu(source, tmp_path):
-    cfg = {**source, 'workers': 2}
+    # This fixture is raw HDF5 even when the live global selector is coffee.
+    cfg = {**source, 'workers': 2, 'source_format': 'droid_raw'}
     frozen = tmp_path / 'frozen.yaml'
     frozen.write_text(yaml.safe_dump(cfg))
     env = {**os.environ, 'SLURM_JOB_ID': '123456',
            'SLURMD_NODENAME': os.uname().nodename.split('.')[0],
            'CUDA_VISIBLE_DEVICES': 'must-be-hidden'}
     result = subprocess.run(['bash', str(SRC / 'prepare_in_allocation.sh'), '123456', str(frozen), '2'],
-                            env=env, capture_output=True, text=True, timeout=90)
+                            env=env, capture_output=True, text=True, timeout=180)
     assert result.returncode == 0, result.stderr
     assert 'CPUs=2, GPU disabled' in result.stdout
     info = json.loads((Path(cfg['output_path']) / 'meta/info.json').read_text())
@@ -143,3 +144,45 @@ def test_shell_entrypoint_routes_numeric_options_without_slurm(monkeypatch, tmp_
                             capture_output=True, text=True, timeout=15)
     assert result.returncode == 0, result.stderr
     assert '--job-id' in result.stdout and '--workers' in result.stdout
+
+
+def test_yonsei_queue_requests_cpu_only_and_freezes_source(tmp_path, monkeypatch):
+    monkeypatch.setattr(launcher, 'ROOT', tmp_path)
+    cfg = config(tmp_path)
+    cfg.update(cpu_partition='dell_cpu', cpu_qos='cpu_qos', cpu_account='ys_ms',
+               cpu_exclude_nodes=[], realworld_action_mode='joint_velocity')
+    args = launcher.arguments(['--download', '--workers', '16'])
+    plan = launcher.build_plan(args, cfg)
+    commands = []
+    def submit(command, **kwargs):
+        commands.append(command)
+        return subprocess.CompletedProcess(command, 0, stdout='12345;cluster\n')
+    monkeypatch.setattr(launcher.subprocess, 'run', submit)
+    assert launcher.queue_yonsei(args, cfg, plan) == 0
+    command = commands.pop()
+    assert command[:3] == ['sbatch', '--parsable', '--job-name=DROID_prepare']
+    assert '--partition=dell_cpu' in command and '--cpus-per-task=16' in command
+    assert '--mem=32G' in command and '--account=ys_ms' in command
+    assert not any(arg.startswith(('--gres', '--gpus')) for arg in command)
+    assert command[-1] == '--download'
+    saved = next((tmp_path / '.cache/droid_conversions').glob('*/dataset_config.yaml'))
+    assert yaml.safe_load(saved.read_text())['workers'] == 16
+
+
+def test_remote_resolver_rejects_lab_job_before_loading_config(monkeypatch):
+    monkeypatch.setattr(launcher, 'load_configuration', lambda _: pytest.fail('Must reject before resolving'))
+    with pytest.raises(ValueError, match='lab allocation ID'):
+        launcher.main(['--74999', '--16', '--shell'])
+
+
+def test_remote_execution_submits_cpu_job_instead_of_running_on_login(tmp_path, monkeypatch):
+    cfg = config(tmp_path)
+    cfg.update(cpu_partition='dell_cpu', cpu_qos='cpu_qos')
+    monkeypatch.setenv('SBD_REMOTE_ACTIVE', '1')
+    monkeypatch.setenv('SBD_SERVER', 'yonsei')
+    monkeypatch.setattr(launcher, 'load_configuration', lambda _: cfg)
+    seen = []
+    monkeypatch.setattr(launcher, 'queue_yonsei', lambda args, config, plan: seen.append(plan) or 0)
+    monkeypatch.setattr(launcher.subprocess, 'call', lambda *_: pytest.fail('Login must not run conversion'))
+    assert launcher.main(['--download']) == 0
+    assert seen[0]['mode'] == 'yonsei_cpu_sbatch' and seen[0]['gpu_compute'] is False

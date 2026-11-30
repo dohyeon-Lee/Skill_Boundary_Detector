@@ -39,12 +39,93 @@ def test_abc_dp_uses_native_training_resolver_without_build_stage_flags():
     assert extra == []
 
 
+def test_term_retrofit_uses_its_own_config_and_both_dataset_inputs(tmp_path):
+    script = M.ROOT / 'lerobot/skillVLA/libero/configs/train_skillVLA/FT/Terminator/submit_train.sh'
+    config, resolver, extra = M.config_and_resolver(script, [], {})
+    assert config == script.parent / 'terminator_ft_config.yaml'
+    assert resolver == script.parent / 'src/config.py'
+    assert extra == []
+    data = tmp_path / 'dataset_filtered/skillvla'
+    pt, ft = data / 'pt/skillvla', data / 'ft/skillvla'
+    pt.mkdir(parents=True)
+    ft.mkdir(parents=True)
+    paths = M.input_paths({'pt_dataset_path': str(pt), 'ft_dataset_path': str(ft),
+                           'pt_output_dir': str(tmp_path / 'outputs_filtered/pt')}, tmp_path)
+    assert set(paths) == {pt, ft}
+
+
 def test_droid_dp_uses_its_own_resolver_and_uppercase_stage():
     script = M.ROOT / 'lerobot/skillVLA/droid/configs/train_skills/DP/submit_train_dp.sh'
     config, resolver, extra = M.config_and_resolver(script, [], {})
     assert config == script.parent / 'dp_config.yaml'
     assert resolver == script.parent.parent / 'src/train_skills_config.py'
     assert extra == ['--stage', 'DP']
+
+
+def test_droid_preparation_uses_cpu_resolver_with_explicit_source_and_workers():
+    script = M.ROOT / 'lerobot/skillVLA/droid/configs/generate_training_dataset/download_dataset/prepare_dataset.sh'
+    args = ['--download', '--dataset', 'coffee_making', '--workers', '16']
+    config, resolver, extra = M.config_and_resolver(script, args, {})
+    assert config == script.parent / 'dataset_config.yaml'
+    assert resolver == script.parent / 'src/launch_prepare_dataset.py'
+    assert extra == args
+
+
+def test_preparation_plan_never_uploads_local_download_or_asks_for_gpu(tmp_path, monkeypatch, capsys):
+    script = tmp_path / 'lerobot/skillVLA/droid/configs/generate_training_dataset/download_dataset/prepare_dataset.sh'
+    script.parent.mkdir(parents=True)
+    script.write_text('#!/bin/bash\n')
+    config = script.with_name('dataset_config.yaml')
+    raw = tmp_path / 'dataset_realworld/coffee'
+    raw.mkdir(parents=True)
+    (raw / 'partial.mp4').write_bytes(b'partial')
+    config.write_text(yaml.safe_dump({'raw_root': str(raw)}))
+    frozen = dict(dataset_root=str(tmp_path / 'dataset_DROID'), output_name='coffee',
+                  raw_root=str(raw), workers=8, encoder_threads=1)
+    monkeypatch.setattr(M, 'resolve_settings', lambda *a: (config, {'droid_prepare_settings': frozen}))
+    monkeypatch.setattr(M, 'load_profile', lambda *a: dict(cpu_partition='dell_cpu', cpu_qos='cpu_qos'))
+    monkeypatch.setattr(M, 'rpc', lambda *a, **k: pytest.fail('Plan must not use SSH'))
+    assert M.launch(script, ['--download', '--yonsei-plan'], tmp_path, {}) == 0
+    output = capsys.readouterr().out
+    assert '"inputs": []' in output and '"gres": null' in output
+    assert '"cpu_budget": 8' in output and '"partition": "dell_cpu"' in output
+
+
+def test_preparation_freezes_resolved_config_and_preserves_hf_source(tmp_path, monkeypatch):
+    root = tmp_path / 'source'; root.mkdir()
+    rel = Path('lerobot/skillVLA/droid/configs/generate_training_dataset/download_dataset/dataset_config.yaml')
+    config = root / rel; config.parent.mkdir(parents=True); config.write_text('workers: 4\n')
+    raw = str(root / 'dataset_realworld/coffee/success/lerobot')
+    frozen = dict(source_format='realworld_lerobot', raw_root=raw, workers=16,
+                  realworld_action_mode='joint_velocity', hf_source={'repo':'owner/private', 'path':'dataset_realworld/coffee'})
+    monkeypatch.setattr(M, 'code_files', lambda _: set())
+    packet = tmp_path / 'packet'
+    M.freeze(root, '/remote/frozen', {}, packet, config, set(), settings={'droid_prepare_settings':frozen})
+    result = yaml.safe_load((packet / rel).read_text())
+    assert result['raw_root'] == '/remote/frozen/dataset_realworld/coffee/success/lerobot'
+    assert result['workers'] == 16 and result['hf_source'] == frozen['hf_source']
+
+
+def test_preparation_rejects_missing_remote_hf_auth_before_copy_or_submission(tmp_path, monkeypatch):
+    script=tmp_path/'lerobot/skillVLA/droid/configs/generate_training_dataset/download_dataset/prepare_dataset.sh'
+    script.parent.mkdir(parents=True); script.write_text('#!/bin/bash\n')
+    config=script.with_name('dataset_config.yaml'); config.write_text('{}')
+    spec={'repo':'owner/private','path':'dataset_realworld/coffee'}
+    settings={'droid_prepare_settings':dict(dataset_root=str(tmp_path/'dataset_DROID'),
+        raw_root=str(tmp_path/'dataset_realworld/coffee'),output_name='coffee',workers=4,
+        encoder_threads=1,hf_source=spec)}
+    monkeypatch.setattr(M,'resolve_settings',lambda *a:(config,settings))
+    monkeypatch.setattr(M,'load_profile',lambda *a:dict(cpu_partition='dell_cpu',cpu_qos='cpu_qos'))
+    calls=[]
+    def probe(host,base,action,**kwargs):
+        calls.append(action)
+        assert action=='probe' and kwargs['hf_source']==spec
+        return {'missing':[],'hf_access':{'logged_in':False,'status':401}}
+    monkeypatch.setattr(M,'rpc',probe)
+    monkeypatch.setattr(M,'transfer',lambda *a,**k:pytest.fail('Do not copy when HF access fails'))
+    with pytest.raises(ValueError,match='no CPU job was submitted'):
+        M.launch(script,['--download','--yonsei'],tmp_path,{})
+    assert calls==['probe'] and not (tmp_path/'.cache/yonsei_launches').exists()
 
 
 def test_droid_fsq_uses_native_resolver_and_transfers_both_inputs(tmp_path):
@@ -156,6 +237,12 @@ def test_yonsei_resources_replace_local_gpu_and_scheduler_without_changing_model
     assert out['training']=={'gradient_checkpointing':True,'checkpoint_archive':''}
 
 
+def test_explicit_yonsei_gpu_type_is_preserved_for_large_models():
+    profile = {'train_gres': 'gpu:1'}
+    source = {'slurm': {'gres': 'gpu:A6000:1'}}
+    assert M.portable(source, Path('/src'), '/remote/frozen', profile) == source
+
+
 def test_inputs_select_checkpoint_and_dataset_not_output_or_whole_roots(tmp_path):
     dataset=tmp_path/'dataset_filtered/train';dataset.mkdir(parents=True)
     output=tmp_path/'outputs_filtered/VSA/run';output.mkdir(parents=True)
@@ -168,6 +255,20 @@ def test_inputs_select_checkpoint_and_dataset_not_output_or_whole_roots(tmp_path
     assert not M.configured_file_inputs(cfg,tmp_path)
 
 
+def test_compact_term_stages_its_fixed_vsa_for_remote_evaluation(tmp_path):
+    base = tmp_path / 'outputs_filtered/skillVLA_FT/VSA/base/checkpoints/005000/pretrained_model'
+    term = tmp_path / 'outputs_filtered/skillVLA_FT/VSA/term/checkpoints/005000/pretrained_model'
+    base.mkdir(parents=True)
+    term.mkdir(parents=True)
+    (base / 'config.json').write_text('{}')
+    (base / 'model.safetensors').touch()
+    (term / 'config.json').write_text(json.dumps({'termination_base_checkpoint': base.relative_to(tmp_path).as_posix()}))
+    assert set(M.input_paths({'models_json': [{'policy_path': str(term)}]}, tmp_path)) == {base, term}
+    (base / 'model.safetensors').unlink()
+    with pytest.raises(FileNotFoundError, match='fixed VSA base'):
+        M.input_paths({'models_json': [{'policy_path': str(term)}]}, tmp_path)
+
+
 def test_skillvla_inputs_include_required_iss_beside_the_dataset(tmp_path):
     run = tmp_path / 'dataset_mimicgen/skillvla/coffee/run'
     dataset = run / 'skillvla'
@@ -175,6 +276,50 @@ def test_skillvla_inputs_include_required_iss_beside_the_dataset(tmp_path):
     iss = run / 'skill_initial_state.npz'
     iss.touch()
     assert set(M.input_paths({'skillvla_dataset_dir': str(dataset)}, tmp_path)) == {dataset, iss}
+
+
+def test_probe_detects_metadata_only_dataset_and_accepts_completed_copy(tmp_path):
+    source = tmp_path / 'source'
+    relative = Path('dataset_filtered/libero_10_full_5')
+    dataset = source / relative
+    (dataset / 'meta/episodes/chunk-000').mkdir(parents=True)
+    (dataset / 'meta/info.json').write_text('{}')
+    episode = dataset / 'meta/episodes/chunk-000/file-000.parquet'
+    episode.write_bytes(b'episode metadata')
+    base = tmp_path / 'remote'
+    remote_dataset = base / relative
+    (remote_dataset / 'meta').mkdir(parents=True)
+    (remote_dataset / 'meta/info.json').write_text('{"remote": true}')
+    (base / '.venv').symlink_to(sys.prefix, target_is_directory=True)
+    bin_dir = tmp_path / 'bin'
+    bin_dir.mkdir()
+    sbatch = bin_dir / 'sbatch'
+    sbatch.write_text('#!/bin/sh\nexit 0\n')
+    sbatch.chmod(0o755)
+    request = {'base': str(base), 'action': 'probe', 'inputs': [relative.as_posix()],
+               'dataset_files': M.dataset_input_files([dataset], source)}
+
+    def probe():
+        result = subprocess.run([sys.executable, '-c', M.RPC], input=json.dumps(request),
+            text=True, capture_output=True, check=True,
+            env={**os.environ, 'PATH': str(bin_dir) + os.pathsep + os.environ['PATH']})
+        return json.loads(result.stdout)
+
+    assert probe()['missing'] == []
+    assert probe()['incomplete'] == {relative.as_posix(): ['meta/episodes/chunk-000/file-000.parquet']}
+    repaired = remote_dataset / episode.relative_to(dataset)
+    repaired.parent.mkdir(parents=True)
+    shutil.copy2(episode, repaired)
+    assert probe()['incomplete'] == {}
+    assert json.loads((remote_dataset / 'meta/info.json').read_text()) == {'remote': True}
+
+
+def test_partial_dataset_transfer_preserves_existing_files(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(M, 'run', lambda command: calls.append(command))
+    M.transfer('host', tmp_path, '/remote/dataset', directory=True, missing_only=True)
+    assert '--ignore-existing' in calls[0]
+    assert not any(arg.startswith('--delete') for arg in calls[0])
 
 
 def test_all_skillvla_shells_dispatch_early_and_parse():

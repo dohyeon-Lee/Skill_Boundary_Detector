@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
+# SkillVLA remote dispatch
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then source "$(dirname "${BASH_SOURCE[0]}")/../../../../remote.sh"; fi
 set -euo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_ROOT="$(git -C "${SCRIPT_DIR}" rev-parse --show-toplevel)"
+PROJECT_ROOT="$(cd "${SCRIPT_DIR}/../../../../../.." && pwd)"
 PYTHON="${PROJECT_ROOT}/.venv/bin/python"
 [[ -x "${PYTHON}" ]] || { echo "Missing environment: ${PYTHON}" >&2; exit 1; }
 export PYTHONPATH="${PROJECT_ROOT}/lerobot/src${PYTHONPATH:+:${PYTHONPATH}}"

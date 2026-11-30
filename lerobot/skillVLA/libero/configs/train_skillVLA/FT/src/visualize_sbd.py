@@ -59,6 +59,11 @@ def find_skillset(run, contract):
         except ValueError:
             continue
         manifest = json.loads(path.read_text())
+        # Native target PCA and reused PT PCA otherwise share the same recipe.
+        # Match both directions so a native PCA build cannot pick a PT-PCA cache.
+        expected_pca = contract["segmentation"]["probe"].get("pca_reference_sha256", "")
+        if manifest.get("probe", {}).get("pca_reference_sha256", "") != expected_pca:
+            continue
         if manifest["detector"].get("boundary_threshold_mode") == "global_mean":
             reference = Path(manifest["detector"].get("global_threshold_path", ""))
             own = reference.parent.resolve() == path.parent.resolve()
@@ -264,7 +269,7 @@ def render(plan, reference, builds, groups):
     content = report.read_text()
     for marker, extra in extras:
         content = content.replace(f" · {marker}</div>", "</div>" + extra, 1)
-    # Put the common video above its three analysis columns within each card.
+    # Put the common video above the analysis columns within each card.
     # Existing gallery scripts keep the badge/time cursor and lazy video loader.
     content = content.replace("<body>", "<body data-server-no-reload>", 1)
     note = ("<p class='comparison-note'>같은 원본 에피소드의 저장된 분할을 비교합니다. DP 추론이나 재분할은 하지 않습니다. "

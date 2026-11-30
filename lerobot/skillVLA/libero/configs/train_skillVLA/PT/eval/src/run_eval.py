@@ -3722,6 +3722,12 @@ def _policy_config(spec: dict, base, device: torch.device):
     config.visual_bridge_last_n_layers = expected_visual_bridge_last_n
     config.conditioning_route = "state_cond"
     config.pretrained_path = Path(spec["policy_path"])
+    if getattr(config, "skillvla_backbone", "pi05").startswith("groot_"):
+        # Checkpoint paths refer to the training host; remote evaluation uses
+        # the same base assets underneath its own project root.
+        project = next(p for p in Path(__file__).resolve().parents
+                       if (p / "lerobot/src/lerobot").is_dir())
+        config.groot_base_path = str(project / "models" / Path(config.groot_base_path).name)
     config.device = str(device)
     config.use_amp = base.use_amp
     config.n_action_steps = base.n_action_steps
@@ -4671,6 +4677,11 @@ def _panel_signature(spec: dict, task_names: set[str], cfg) -> dict:
         "tasks": sorted(task_names),
         "n_episodes": int(cfg.eval.n_episodes),
         "n_action_steps": int(cfg.policy.n_action_steps),
+        # Success-stop runs must not resume caches recorded while waiting for
+        # a learned boundary after the environment had already succeeded.
+        "terminate_on_success": bool(
+            getattr(getattr(cfg, "env", None), "terminate_on_success", True)
+        ),
         "seed": int(cfg.seed),
         # Invalidate pre-pairing resume artifacts and make the stochastic
         # comparison contract explicit in every panel's saved signature.
@@ -5135,6 +5146,12 @@ def eval_main(cfg: EvalPipelineConfig):
             # Release it before rollout so prepared workers evaluate concurrently.
             with serialized_model_load():
                 context = _build_context(spec, cfg, device)
+            if device.type == "cuda" and getattr(context["config"], "skillvla_backbone", "pi05").startswith("groot_"):
+                # Release checkpoint-loading scratch, without changing resident
+                # weights, inference precision, or the paired rollout RNG.
+                torch.cuda.empty_cache()
+                print(f"GR00T evaluation memory: allocated={torch.cuda.memory_allocated(device) / 2**30:.2f} GiB; "
+                      f"reserved={torch.cuda.memory_reserved(device) / 2**30:.2f} GiB", flush=True)
             context["policy"].fullskill_overlay = bool(getattr(cfg.eval, "video_fullskill_overlay", False))
             context["policy"].gripper_signal_enabled = os.environ.get("GRIPPER_SIGNAL", "false").lower() == "true"
             if getattr(cfg.eval, "motion_plan_images", False):

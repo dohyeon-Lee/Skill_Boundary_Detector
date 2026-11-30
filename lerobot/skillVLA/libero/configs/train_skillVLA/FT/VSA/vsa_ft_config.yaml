@@ -19,7 +19,7 @@ training:
   optimizer:
     base_lr: 2.5e-05
   gradient_checkpointing:
-    vlm: true             # LLM
+    vlm: false             # LLM
     vision: false         # Vision encoder
     action_expert: false  # Action Expert
   keep_checkpoints: 1
@@ -41,6 +41,6 @@ logging:
 
 slurm:
   gres: gpu:1
-  cpus: 16
-  memory: 128G
+  cpus: 8
+  memory: 96G
   time: '48:00:00'

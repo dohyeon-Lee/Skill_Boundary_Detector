@@ -33,7 +33,7 @@ CODE_SUFFIXES = {'.py', '.sh', '.sbatch', '.yaml', '.yml', '.json', '.toml',
 SKIP_PARTS = {'.git', '.venv', '__pycache__', '.cache', '.config_snapshots', '.hf_configs',
               'checkpoints', 'partial_build', 'logs', 'logs_train', 'wandb', 'outputs',
               'outputs_filtered', 'outputs_ABC', 'outputs_DROID', 'dataset', 'dataset_filtered',
-              'dataset_ABC', 'dataset_DROID', 'models'}
+              'dataset_ABC', 'dataset_DROID', 'dataset_realworld', 'models'}
 SELECTORS = {'TRAIN_DATA', 'SOURCE_DATA', 'STAGE1_ARCHITECTURE_OVERRIDE',
              'TERMINATOR_ARCHITECTURE_OVERRIDE', 'SKILL_AUX_PREDICTOR_MODE_OVERRIDE',
              'EVAL_MAX_CONCURRENT', 'STAGE1_EVAL_JOB_NAME', 'EVAL_NODE_LOCAL_VENV'}
@@ -101,7 +101,11 @@ def config_and_resolver(script, args, env, root=ROOT):
     cfg = TREE / family / 'configs'
     parent = script.parent
     variable, default, resolver, extra = '', '', None, []
-    if '/generate_training_dataset/visualized_dataset/' in rel and family == 'abc':
+    if family == 'droid' and script.name == 'prepare_dataset.sh':
+        default = 'dataset_config.yaml'
+        resolver = parent / 'src/launch_prepare_dataset.py'
+        extra = list(args)
+    elif '/generate_training_dataset/visualized_dataset/' in rel and family == 'abc':
         default = 'visualized_dataset_config.yaml'
         resolver = parent / 'src/visualized_dataset_config.py'
     elif '/train_skillVLA/' in rel:
@@ -117,6 +121,9 @@ def config_and_resolver(script, args, env, root=ROOT):
         elif '/FT/eval/' in rel and script.name == 'submit_pred_eval.sh':
             variable, default = 'FT_PRED_EVAL_CONFIG', 'ft_pred_eval_config.yaml'
             resolver = common / 'FT/eval/src/ft_pred_eval_config.py'
+        elif '/FT/Terminator/' in rel:
+            variable, default = 'SKILL_TERMINATOR_CONFIG', 'terminator_ft_config.yaml'
+            resolver = common / 'FT/Terminator/src/config.py'
         elif '/FT/VSA/' in rel:
             variable, default = 'NEWTASK_FT_VSA_CONFIG', 'vsa_ft_config.yaml'
             resolver = common / 'FT/VSA/src/newtask_ft_vsa_config.py'
@@ -362,6 +369,14 @@ def input_paths(settings, root=ROOT):
                     paths.add(path.parent / name)
         if path.is_dir() and path.name == 'pretrained_model' and (path/'config.json').is_file():
             contract = json.loads((path/'config.json').read_text())
+            base_reference = contract.get('termination_base_checkpoint')
+            if base_reference:
+                base = Path(base_reference)
+                if not base.is_absolute():
+                    base = root / base
+                if not (base/'config.json').is_file() or not (base/'model.safetensors').is_file():
+                    raise FileNotFoundError('Compact Term evaluation requires its fixed VSA base: ' + str(base))
+                paths.add(base)
             for key in ('fsq_path','skill_dataset_dir'):
                 raw = contract.get(key)
                 if not raw: continue
@@ -381,6 +396,17 @@ def input_paths(settings, root=ROOT):
         if not any(p.is_relative_to(parent) for parent in selected if parent.is_dir()):
             selected.append(p)
     return selected
+
+
+def dataset_input_files(inputs, root=ROOT):
+    """Check dataset contents before reusing a possibly metadata-only copy."""
+    return {
+        asset_relative(path, root).as_posix(): [
+            child.relative_to(path).as_posix()
+            for child in sorted(path.rglob('*')) if child.is_file()
+        ]
+        for path in inputs if path.is_dir() and (path / 'meta/info.json').is_file()
+    }
 
 
 def portable(value, root, destination, profile, key=''):
@@ -409,6 +435,9 @@ def portable(value, root, destination, profile, key=''):
     if key == 'checkpoint_archive':
         return ''  # Yonsei must never offload/delete checkpoints to itself.
     if (key == 'gres' or key.endswith('_gres')) and value.startswith('gpu'):
+        parts = value.split(':')
+        if len(parts) == 3 and parts[1] in {'A6000', 'RTX6000ADA', 'RTX3090', 'A5000', 'RTX4090', 'RTXPRO6000'}:
+            return value  # Preserve an explicit Yonsei GPU, rather than lab B200/B100 types.
         base = str(profile.get('train_gres', 'gpu:1')).rsplit(':', 1)[0]
         count = value.rsplit(':', 1)[-1]
         return base + ':' + (count if count.isdigit() else '1')
@@ -447,9 +476,28 @@ base = Path(r['base'])
 if not base.is_dir() or not (base/'.venv/bin/python').is_file():
     raise RuntimeError('Yonsei workspace/.venv is missing: ' + str(base))
 if r['action'] == 'probe':
+    hf_access=None
+    if r.get('hf_source'):
+        code="""import json,sys,requests
+from urllib.parse import quote
+from huggingface_hub import get_token
+spec=json.load(sys.stdin)
+s=requests.Session();s.trust_env=False
+token=get_token()
+if token:s.headers['Authorization']='Bearer '+token
+url='https://huggingface.co/api/datasets/'+quote(spec['repo'],safe='/')+'/tree/'+quote(spec.get('revision','main'),safe='')+'/'+quote(spec['path'],safe='/')
+response=s.get(url,params={'limit':1},timeout=(10,20))
+print(json.dumps({'logged_in':bool(token),'status':response.status_code}))
+"""
+        hf_access=json.loads(subprocess.check_output([str(base/'.venv/bin/python'),'-c',code],
+            input=json.dumps(r['hf_source']).encode(),timeout=40))
     print(json.dumps({'host':os.uname().nodename,'python':str(base/'.venv/bin/python'),
         'missing':[p for p in r.get('inputs',[]) if not (base/p).exists()],
-        'sbatch':subprocess.check_output(['which','sbatch'],universal_newlines=True).strip()}))
+        'incomplete': {name: [child for child in files if not (base/name/child).is_file()]
+            for name, files in r.get('dataset_files', {}).items()
+            if (base/name).is_dir() and any(not (base/name/child).is_file() for child in files)},
+        'sbatch':subprocess.check_output(['which','sbatch'],universal_newlines=True).strip(),
+        'hf_access':hf_access}))
 elif r['action'] == 'init':
     work = Path(r['work']);work.mkdir(parents=True,exist_ok=False)
     print(json.dumps({'work':str(work)}))
@@ -533,12 +581,14 @@ def rpc(host, base, action, **values):
     return json.loads(result.stdout)
 
 
-def transfer(host, source, destination, directory=False):
+def transfer(host, source, destination, directory=False, missing_only=False):
     # --copy-links is intentional for local storage aliases; no remote deletion.
     command = ['rsync', '-rltL', '--protect-args', '--partial-dir=.sbd-yonsei-partial',
                '--info=progress2' if sys.stdout.isatty() else '--stats',
                '--timeout=120', '-e', shlex.join(['ssh', *SSH_OPTIONS]),
                str(source) + ('/' if directory else ''), host + ':' + destination + ('/' if directory else '')]
+    if missing_only:
+        command.insert(1, '--ignore-existing')
     run(command)
 
 
@@ -556,6 +606,10 @@ def freeze(root, destination, profile, selected, config, extra_files, settings=N
         dst.parent.mkdir(parents=True, exist_ok=True)
         if src.suffix in {'.yaml', '.yml'} and TREE in rel.parents and 'servers' not in rel.parts:
             data = yaml.safe_load(src.read_text())
+            if src == config and settings and settings.get('droid_prepare_settings'):
+                # Resolve the source selection at launch. Do not copy local raw
+                # data or let a later global selection change this CPU job.
+                data = settings['droid_prepare_settings']
             if src == config and settings and '/droid/' in src.as_posix() and '/FSQ/eval/' in src.as_posix():
                 resolved = settings['droid_fsq_models_json']
                 resolved = json.loads(resolved) if isinstance(resolved, str) else resolved
@@ -628,6 +682,18 @@ def evaluation_spec(script, settings, root):
     return spec
 
 
+def preparation_spec(settings, root):
+    config = settings.get('droid_prepare_settings')
+    if not config:
+        return None
+    relative = asset_relative(Path(config['dataset_root']) / config['output_name'], root)
+    if relative.parts[0] != 'dataset_DROID' or len(relative.parts) < 2 or '..' in relative.parts:
+        raise ValueError('DROID conversion must publish one dataset under dataset_DROID')
+    return {'kind': 'droid_realworld', 'output': relative.as_posix(),
+            'raw_root': asset_relative(Path(config['raw_root']), root).as_posix(),
+            'workers': config['workers']}
+
+
 def launch(script, args, root=ROOT, env=None):
     env = dict(os.environ if env is None else env)
     script = Path(script).absolute()
@@ -639,7 +705,10 @@ def launch(script, args, root=ROOT, env=None):
     host, base = endpoint(profile, env)
     exported = selectors(env)
     config, settings = resolve_settings(script, args, exported, root)
-    inputs = input_paths(settings, root) + list(configured_file_inputs(config, root))
+    preparation = preparation_spec(settings, root)
+    # A download recipe fetches HF on Yonsei; local raw/partial/converted trees
+    # are never implicit upload inputs, including explicit paths in its YAML.
+    inputs = [] if preparation else input_paths(settings, root) + list(configured_file_inputs(config, root))
     runtime_inputs = []
     if ('/libero/' in relative.as_posix() and '/eval/' in relative.as_posix()
             and script.name == 'submit_eval.sh' and settings.get('models_json')):
@@ -669,15 +738,31 @@ def launch(script, args, root=ROOT, env=None):
                'slurm_submit_mode': profile.get('slurm_submit_mode', 'sbatch'),
                'partition': profile.get('train_partition'), 'qos': profile.get('train_qos'),
                'gres': profile.get('train_gres', 'gpu:1')}
+    if preparation:
+        summary.update(partition=profile['cpu_partition'], qos=profile['cpu_qos'],
+                       gres=None, workers=preparation['workers'],
+                       cpu_budget=preparation['workers'] * settings['droid_prepare_settings']['encoder_threads'],
+                       output=preparation['output'], download_on_yonsei='--download' in args)
     print(json.dumps(summary, indent=2, ensure_ascii=False), flush=True)
     if plan_only:
         print('Plan only: no SSH, transfer, or job submission.')
         return 0
-    probe = rpc(host, base, 'probe', inputs=names)
+    dataset_files = dataset_input_files(inputs, root)
+    probe_options = {'inputs': names, 'dataset_files': dataset_files}
+    if preparation and '--download' in args:
+        probe_options['hf_source'] = settings['droid_prepare_settings']['hf_source']
+    probe = rpc(host, base, 'probe', **probe_options)
     if check_only:
         print(json.dumps(probe, indent=2, ensure_ascii=False))
         print('Check only: no files changed and no jobs submitted.')
+        if probe_options.get('hf_source') and (probe.get('hf_access') or {}).get('status') != 200:
+            print('Yonsei HF source is unavailable; run hf auth login on Yonsei and check repository access.', file=sys.stderr)
+            return 1
         return 0
+    if probe_options.get('hf_source') and (probe.get('hf_access') or {}).get('status') != 200:
+        status = (probe.get('hf_access') or {}).get('status', 'unknown')
+        raise ValueError(f'Yonsei cannot read the HF source (HTTP {status}). Run hf auth login on Yonsei '
+                         'with access to this repository; no CPU job was submitted and no token was copied.')
     identifier = time.strftime('%Y%m%d-%H%M%S') + '-' + uuid.uuid4().hex[:10]
     work = base + '/.cache/yonsei_launches/' + identifier
     destination = work + '/project'
@@ -689,7 +774,16 @@ def launch(script, args, root=ROOT, env=None):
         freeze(root, destination, profile, packet, config, files, settings=settings)
         transfer(host, packet, destination, directory=True)
     missing = set(probe['missing'])
+    incomplete = probe.get('incomplete', {})
     for path, name in zip(inputs, names):
+        if name in incomplete:
+            print('Complete partial Yonsei dataset: ' + name, flush=True)
+            transfer(host, path, base + '/' + name, directory=True, missing_only=True)
+            repaired = rpc(host, base, 'probe', inputs=[name],
+                           dataset_files={name: dataset_files[name]})
+            if repaired['missing'] or repaired.get('incomplete'):
+                raise RuntimeError('Yonsei dataset still incomplete after transfer: ' + name)
+            continue
         if name not in missing:
             print('Reuse Yonsei input: ' + name, flush=True)
             continue
@@ -712,6 +806,7 @@ def launch(script, args, root=ROOT, env=None):
                 'runtime_inputs': runtime_inputs,
                 'created_at': time.time(),
                 'evaluation': evaluation_spec(script, settings, root),
+                'preparation': preparation,
                 'dry_run': any(k.endswith('_DRY_RUN') and v == '1' for k,v in exported.items())
                            or '--dry-run' in forwarded}
     if not manifest['evaluation'] and 'train' in script.stem:
@@ -735,18 +830,20 @@ def launch(script, args, root=ROOT, env=None):
             manifest['training']['dataset'] = asset_relative(Path(dataset), root).as_posix()
     if manifest['evaluation'] and not manifest['dry_run']:
         manifest['evaluation']['storage_project'] = base
+    if preparation:
+        preparation['storage_project'] = base
     (audit/'launch.json').write_text(json.dumps(manifest,indent=2))
     links = ['.venv', '.venv_mimicgen', '.venv_groot_lerobot', '.venv_molmoact2', 'models', 'third_party', 'libero_original_dataset',
              'tools/lerobot-libero', 'tools/openpi', 'lerobot/libero']
     links += sorted({n.split('/')[0] for n in names if n.startswith(('dataset', 'outputs'))})
-    links += ['dataset_filtered','dataset_ABC','dataset_mimicgen','dataset_DROID',
+    links += ['dataset_filtered','dataset_ABC','dataset_mimicgen','dataset_DROID','dataset_realworld',
               'outputs_filtered','outputs_ABC','outputs_mimicgen','outputs_DROID']
     # Small banks/references live alongside code, outside the root data links.
     links += [n for n in names if not n.startswith(('dataset','outputs','models','third_party','libero_original_dataset'))]
     started = rpc(host, base, 'start', work=work, links=links, manifest=manifest)
     (audit/'remote.json').write_text(json.dumps(started,indent=2))
     # Collection is supervised locally and survives terminal/UI closure.
-    if (manifest['evaluation'] or manifest.get('training')) and not manifest['dry_run']:
+    if (manifest['evaluation'] or manifest.get('training') or preparation) and not manifest['dry_run']:
         sys.path.insert(0, str(root))
         from tools.remote.desk import ensure_daemon
         ensure_daemon(root)

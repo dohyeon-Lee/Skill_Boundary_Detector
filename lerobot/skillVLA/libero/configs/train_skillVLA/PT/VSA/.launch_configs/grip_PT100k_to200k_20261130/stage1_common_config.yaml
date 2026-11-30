@@ -1,0 +1,15 @@
+dataset:
+  skillvla_root: skillvla
+  source: libero_90_full_full
+  run: FSQ333_contrastive_2000_pt_grounded
+transition_randomization:
+  enabled: true
+  percent: 25
+  distribution: half_normal
+  preserve_gripper: true
+run:
+  common_suffix: ''
+warm_start:
+  pi_base: models/pi05_base
+  tokenizer: models/paligemma-3b-pt-224-tokenizer
+skillvla_backbone: pi05

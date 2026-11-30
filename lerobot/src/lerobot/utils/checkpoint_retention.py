@@ -52,6 +52,10 @@ def _is_training_checkpoint(path: Path, *, policy_type: str | None = "skill_expe
         config = json.loads((pretrained / "train_config.json").read_text())
         if not policy.get("type") or (policy_type is not None and policy.get("type") != policy_type):
             return False
+        if policy.get("termination_base_checkpoint"):
+            from lerobot.policies.skill_expert.termination_adapter import complete_adapter
+            if not complete_adapter(pretrained, policy):
+                return False
         if json.loads((state / "training_step.json").read_text())["step"] != int(path.name):
             return False
         json.loads((state / "optimizer_param_groups.json").read_text())

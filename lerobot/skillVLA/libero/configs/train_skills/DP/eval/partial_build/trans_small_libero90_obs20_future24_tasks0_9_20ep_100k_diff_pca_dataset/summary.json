@@ -28,7 +28,7 @@
       "selected_k_histogram": {
         "5": 10
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -63,7 +63,7 @@
       "selected_k_histogram": {
         "5": 10
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -98,7 +98,7 @@
       "selected_k_histogram": {
         "5": 10
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -133,7 +133,7 @@
       "selected_k_histogram": {
         "5": 10
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -168,7 +168,7 @@
       "selected_k_histogram": {
         "5": 9
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -203,7 +203,7 @@
       "selected_k_histogram": {
         "5": 10
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -238,7 +238,7 @@
       "selected_k_histogram": {
         "5": 11
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -273,7 +273,7 @@
       "selected_k_histogram": {
         "5": 11
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -308,7 +308,7 @@
       "selected_k_histogram": {
         "5": 12
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -343,7 +343,7 @@
       "selected_k_histogram": {
         "5": 11
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -378,7 +378,7 @@
       "selected_k_histogram": {
         "5": 12
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -413,7 +413,7 @@
       "selected_k_histogram": {
         "5": 10
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -448,7 +448,7 @@
       "selected_k_histogram": {
         "5": 12
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -483,7 +483,7 @@
       "selected_k_histogram": {
         "5": 10
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -518,7 +518,7 @@
       "selected_k_histogram": {
         "5": 10
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -553,7 +553,7 @@
       "selected_k_histogram": {
         "5": 11
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -588,7 +588,7 @@
       "selected_k_histogram": {
         "5": 11
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -623,7 +623,7 @@
       "selected_k_histogram": {
         "5": 10
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -658,7 +658,7 @@
       "selected_k_histogram": {
         "5": 9
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -693,7 +693,7 @@
       "selected_k_histogram": {
         "5": 12
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -731,7 +731,7 @@
       "selected_k_histogram": {
         "5": 35
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -740,7 +740,6 @@
   "1239": {
     "true_h24_current_gt_unanchored": {
       "boundaries": [
-        60,
         110
       ],
       "denoising_convergence_threshold_value": null,
@@ -769,7 +768,7 @@
       "selected_k_histogram": {
         "5": 37
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -778,7 +777,6 @@
   "1240": {
     "true_h24_current_gt_unanchored": {
       "boundaries": [
-        55,
         100
       ],
       "denoising_convergence_threshold_value": null,
@@ -807,7 +805,7 @@
       "selected_k_histogram": {
         "5": 34
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -816,7 +814,6 @@
   "1241": {
     "true_h24_current_gt_unanchored": {
       "boundaries": [
-        70,
         125
       ],
       "denoising_convergence_threshold_value": null,
@@ -845,7 +842,7 @@
       "selected_k_histogram": {
         "5": 39
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -882,7 +879,7 @@
       "selected_k_histogram": {
         "5": 39
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -920,7 +917,7 @@
       "selected_k_histogram": {
         "5": 37
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -957,7 +954,7 @@
       "selected_k_histogram": {
         "5": 34
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -994,7 +991,7 @@
       "selected_k_histogram": {
         "5": 36
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -1034,7 +1031,7 @@
       "selected_k_histogram": {
         "5": 41
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -1043,8 +1040,6 @@
   "1247": {
     "true_h24_current_gt_unanchored": {
       "boundaries": [
-        65,
-        85,
         120
       ],
       "denoising_convergence_threshold_value": null,
@@ -1073,7 +1068,7 @@
       "selected_k_histogram": {
         "5": 38
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -1111,7 +1106,7 @@
       "selected_k_histogram": {
         "5": 37
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -1149,7 +1144,7 @@
       "selected_k_histogram": {
         "5": 36
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -1187,7 +1182,7 @@
       "selected_k_histogram": {
         "5": 35
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -1196,7 +1191,6 @@
   "1251": {
     "true_h24_current_gt_unanchored": {
       "boundaries": [
-        60,
         125
       ],
       "denoising_convergence_threshold_value": null,
@@ -1225,7 +1219,7 @@
       "selected_k_histogram": {
         "5": 41
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -1263,7 +1257,7 @@
       "selected_k_histogram": {
         "5": 38
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -1301,7 +1295,7 @@
       "selected_k_histogram": {
         "5": 41
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -1339,7 +1333,7 @@
       "selected_k_histogram": {
         "5": 40
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -1377,7 +1371,7 @@
       "selected_k_histogram": {
         "5": 37
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -1386,7 +1380,6 @@
   "1256": {
     "true_h24_current_gt_unanchored": {
       "boundaries": [
-        60,
         100
       ],
       "denoising_convergence_threshold_value": null,
@@ -1415,7 +1408,7 @@
       "selected_k_histogram": {
         "5": 32
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -1424,7 +1417,6 @@
   "1257": {
     "true_h24_current_gt_unanchored": {
       "boundaries": [
-        90,
         120
       ],
       "denoising_convergence_threshold_value": null,
@@ -1453,7 +1445,7 @@
       "selected_k_histogram": {
         "5": 40
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -1462,7 +1454,7 @@
   "357": {
     "true_h24_current_gt_unanchored": {
       "boundaries": [
-        35
+        30
       ],
       "denoising_convergence_threshold_value": null,
       "input_delta_bic": null,
@@ -1490,7 +1482,7 @@
       "selected_k_histogram": {
         "5": 19
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -1499,7 +1491,7 @@
   "358": {
     "true_h24_current_gt_unanchored": {
       "boundaries": [
-        25
+        30
       ],
       "denoising_convergence_threshold_value": null,
       "input_delta_bic": null,
@@ -1527,7 +1519,7 @@
       "selected_k_histogram": {
         "5": 20
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -1564,7 +1556,7 @@
       "selected_k_histogram": {
         "5": 18
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -1601,7 +1593,7 @@
       "selected_k_histogram": {
         "5": 20
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -1638,7 +1630,7 @@
       "selected_k_histogram": {
         "5": 20
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -1675,7 +1667,7 @@
       "selected_k_histogram": {
         "5": 21
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -1712,7 +1704,7 @@
       "selected_k_histogram": {
         "5": 22
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -1721,7 +1713,7 @@
   "364": {
     "true_h24_current_gt_unanchored": {
       "boundaries": [
-        35
+        30
       ],
       "denoising_convergence_threshold_value": null,
       "input_delta_bic": null,
@@ -1749,7 +1741,7 @@
       "selected_k_histogram": {
         "5": 16
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -1786,7 +1778,7 @@
       "selected_k_histogram": {
         "5": 19
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -1823,7 +1815,7 @@
       "selected_k_histogram": {
         "5": 18
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -1860,7 +1852,7 @@
       "selected_k_histogram": {
         "5": 18
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -1897,7 +1889,7 @@
       "selected_k_histogram": {
         "5": 18
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -1934,7 +1926,7 @@
       "selected_k_histogram": {
         "5": 17
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -1971,7 +1963,7 @@
       "selected_k_histogram": {
         "5": 19
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -2008,7 +2000,7 @@
       "selected_k_histogram": {
         "5": 20
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -2045,7 +2037,7 @@
       "selected_k_histogram": {
         "5": 24
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -2082,7 +2074,7 @@
       "selected_k_histogram": {
         "5": 21
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -2119,7 +2111,7 @@
       "selected_k_histogram": {
         "5": 21
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -2156,7 +2148,7 @@
       "selected_k_histogram": {
         "5": 19
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -2193,7 +2185,7 @@
       "selected_k_histogram": {
         "5": 21
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -2231,7 +2223,7 @@
       "selected_k_histogram": {
         "5": 32
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -2269,7 +2261,7 @@
       "selected_k_histogram": {
         "5": 37
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -2278,7 +2270,6 @@
   "826": {
     "true_h24_current_gt_unanchored": {
       "boundaries": [
-        50,
         110
       ],
       "denoising_convergence_threshold_value": null,
@@ -2307,7 +2298,7 @@
       "selected_k_histogram": {
         "5": 36
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -2317,8 +2308,7 @@
     "true_h24_current_gt_unanchored": {
       "boundaries": [
         40,
-        90,
-        130
+        90
       ],
       "denoising_convergence_threshold_value": null,
       "input_delta_bic": null,
@@ -2346,7 +2336,7 @@
       "selected_k_histogram": {
         "5": 32
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -2384,7 +2374,7 @@
       "selected_k_histogram": {
         "5": 35
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -2393,8 +2383,7 @@
   "829": {
     "true_h24_current_gt_unanchored": {
       "boundaries": [
-        45,
-        90
+        45
       ],
       "denoising_convergence_threshold_value": null,
       "input_delta_bic": null,
@@ -2422,7 +2411,7 @@
       "selected_k_histogram": {
         "5": 32
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -2432,8 +2421,7 @@
     "true_h24_current_gt_unanchored": {
       "boundaries": [
         45,
-        100,
-        125
+        100
       ],
       "denoising_convergence_threshold_value": null,
       "input_delta_bic": null,
@@ -2461,7 +2449,7 @@
       "selected_k_histogram": {
         "5": 32
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -2499,7 +2487,7 @@
       "selected_k_histogram": {
         "5": 32
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -2536,7 +2524,7 @@
       "selected_k_histogram": {
         "5": 30
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -2575,7 +2563,7 @@
       "selected_k_histogram": {
         "5": 34
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -2613,7 +2601,7 @@
       "selected_k_histogram": {
         "5": 35
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -2651,7 +2639,7 @@
       "selected_k_histogram": {
         "5": 32
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -2689,7 +2677,7 @@
       "selected_k_histogram": {
         "5": 34
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -2698,8 +2686,7 @@
   "837": {
     "true_h24_current_gt_unanchored": {
       "boundaries": [
-        50,
-        130
+        50
       ],
       "denoising_convergence_threshold_value": null,
       "input_delta_bic": null,
@@ -2727,7 +2714,7 @@
       "selected_k_histogram": {
         "5": 35
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -2737,8 +2724,7 @@
     "true_h24_current_gt_unanchored": {
       "boundaries": [
         45,
-        110,
-        145
+        110
       ],
       "denoising_convergence_threshold_value": null,
       "input_delta_bic": null,
@@ -2766,7 +2752,7 @@
       "selected_k_histogram": {
         "5": 36
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -2805,7 +2791,7 @@
       "selected_k_histogram": {
         "5": 36
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -2814,7 +2800,7 @@
   "840": {
     "true_h24_current_gt_unanchored": {
       "boundaries": [
-        35,
+        30,
         100
       ],
       "denoising_convergence_threshold_value": null,
@@ -2843,7 +2829,7 @@
       "selected_k_histogram": {
         "5": 31
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -2881,7 +2867,7 @@
       "selected_k_histogram": {
         "5": 33
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -2919,7 +2905,7 @@
       "selected_k_histogram": {
         "5": 31
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -2957,7 +2943,7 @@
       "selected_k_histogram": {
         "5": 36
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -2995,7 +2981,7 @@
       "selected_k_histogram": {
         "5": 30
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -3033,7 +3019,7 @@
       "selected_k_histogram": {
         "5": 30
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -3043,8 +3029,7 @@
     "true_h24_current_gt_unanchored": {
       "boundaries": [
         50,
-        100,
-        130
+        100
       ],
       "denoising_convergence_threshold_value": null,
       "input_delta_bic": null,
@@ -3072,7 +3057,7 @@
       "selected_k_histogram": {
         "5": 32
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -3110,7 +3095,7 @@
       "selected_k_histogram": {
         "5": 28
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -3148,7 +3133,7 @@
       "selected_k_histogram": {
         "5": 33
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -3186,7 +3171,7 @@
       "selected_k_histogram": {
         "5": 30
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -3224,7 +3209,7 @@
       "selected_k_histogram": {
         "5": 38
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -3262,7 +3247,7 @@
       "selected_k_histogram": {
         "5": 33
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -3300,7 +3285,7 @@
       "selected_k_histogram": {
         "5": 39
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -3338,7 +3323,7 @@
       "selected_k_histogram": {
         "5": 31
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -3348,8 +3333,7 @@
     "true_h24_current_gt_unanchored": {
       "boundaries": [
         35,
-        100,
-        120
+        100
       ],
       "denoising_convergence_threshold_value": null,
       "input_delta_bic": null,
@@ -3377,7 +3361,7 @@
       "selected_k_histogram": {
         "5": 30
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -3415,7 +3399,7 @@
       "selected_k_histogram": {
         "5": 31
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -3453,7 +3437,7 @@
       "selected_k_histogram": {
         "5": 30
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -3491,7 +3475,7 @@
       "selected_k_histogram": {
         "5": 31
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -3529,7 +3513,7 @@
       "selected_k_histogram": {
         "5": 28
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -3567,7 +3551,7 @@
       "selected_k_histogram": {
         "5": 31
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -3605,7 +3589,7 @@
       "selected_k_histogram": {
         "5": 32
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -3643,7 +3627,7 @@
       "selected_k_histogram": {
         "5": 29
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -3683,7 +3667,7 @@
       "selected_k_histogram": {
         "5": 40
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -3693,8 +3677,7 @@
     "true_h24_current_gt_unanchored": {
       "boundaries": [
         35,
-        90,
-        125
+        90
       ],
       "denoising_convergence_threshold_value": null,
       "input_delta_bic": null,
@@ -3722,7 +3705,7 @@
       "selected_k_histogram": {
         "5": 31
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -3760,7 +3743,7 @@
       "selected_k_histogram": {
         "5": 29
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -3799,7 +3782,7 @@
       "selected_k_histogram": {
         "5": 35
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -3837,7 +3820,7 @@
       "selected_k_histogram": {
         "5": 31
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -3846,7 +3829,6 @@
   "1099": {
     "true_h24_current_gt_unanchored": {
       "boundaries": [
-        25,
         45,
         100
       ],
@@ -3876,7 +3858,7 @@
       "selected_k_histogram": {
         "5": 33
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -3915,7 +3897,7 @@
       "selected_k_histogram": {
         "5": 33
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -3924,7 +3906,6 @@
   "1101": {
     "true_h24_current_gt_unanchored": {
       "boundaries": [
-        25,
         45,
         90
       ],
@@ -3954,7 +3935,7 @@
       "selected_k_histogram": {
         "5": 30
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -3992,7 +3973,7 @@
       "selected_k_histogram": {
         "5": 37
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -4030,7 +4011,7 @@
       "selected_k_histogram": {
         "5": 28
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -4040,8 +4021,7 @@
     "true_h24_current_gt_unanchored": {
       "boundaries": [
         40,
-        90,
-        110
+        90
       ],
       "denoising_convergence_threshold_value": null,
       "input_delta_bic": null,
@@ -4069,7 +4049,7 @@
       "selected_k_histogram": {
         "5": 29
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -4078,7 +4058,6 @@
   "1105": {
     "true_h24_current_gt_unanchored": {
       "boundaries": [
-        25,
         55,
         100
       ],
@@ -4108,7 +4087,7 @@
       "selected_k_histogram": {
         "5": 32
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -4146,7 +4125,7 @@
       "selected_k_histogram": {
         "5": 31
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -4155,7 +4134,7 @@
   "1107": {
     "true_h24_current_gt_unanchored": {
       "boundaries": [
-        25,
+        20,
         45,
         100
       ],
@@ -4185,7 +4164,7 @@
       "selected_k_histogram": {
         "5": 32
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -4223,7 +4202,7 @@
       "selected_k_histogram": {
         "5": 34
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -4261,7 +4240,7 @@
       "selected_k_histogram": {
         "5": 32
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -4300,7 +4279,7 @@
       "selected_k_histogram": {
         "5": 34
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -4339,7 +4318,7 @@
       "selected_k_histogram": {
         "5": 28
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -4349,8 +4328,7 @@
     "true_h24_current_gt_unanchored": {
       "boundaries": [
         35,
-        90,
-        120
+        90
       ],
       "denoising_convergence_threshold_value": null,
       "input_delta_bic": null,
@@ -4378,7 +4356,7 @@
       "selected_k_histogram": {
         "5": 30
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -4416,7 +4394,7 @@
       "selected_k_histogram": {
         "5": 33
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -4426,8 +4404,7 @@
     "true_h24_current_gt_unanchored": {
       "boundaries": [
         45,
-        95,
-        120
+        95
       ],
       "denoising_convergence_threshold_value": null,
       "input_delta_bic": null,
@@ -4455,7 +4432,7 @@
       "selected_k_histogram": {
         "5": 32
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -4493,7 +4470,7 @@
       "selected_k_histogram": {
         "5": 28
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -4530,7 +4507,7 @@
       "selected_k_histogram": {
         "5": 21
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -4567,7 +4544,7 @@
       "selected_k_histogram": {
         "5": 27
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -4604,7 +4581,7 @@
       "selected_k_histogram": {
         "5": 19
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -4641,7 +4618,7 @@
       "selected_k_histogram": {
         "5": 21
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -4678,7 +4655,7 @@
       "selected_k_histogram": {
         "5": 24
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -4715,7 +4692,7 @@
       "selected_k_histogram": {
         "5": 24
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -4752,7 +4729,7 @@
       "selected_k_histogram": {
         "5": 24
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -4790,7 +4767,7 @@
       "selected_k_histogram": {
         "5": 35
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -4827,7 +4804,7 @@
       "selected_k_histogram": {
         "5": 20
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -4864,7 +4841,7 @@
       "selected_k_histogram": {
         "5": 21
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -4902,7 +4879,7 @@
       "selected_k_histogram": {
         "5": 27
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -4939,7 +4916,7 @@
       "selected_k_histogram": {
         "5": 23
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -4976,7 +4953,7 @@
       "selected_k_histogram": {
         "5": 22
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -5013,7 +4990,7 @@
       "selected_k_histogram": {
         "5": 22
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -5050,7 +5027,7 @@
       "selected_k_histogram": {
         "5": 24
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -5087,7 +5064,7 @@
       "selected_k_histogram": {
         "5": 21
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -5124,7 +5101,7 @@
       "selected_k_histogram": {
         "5": 28
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -5161,7 +5138,7 @@
       "selected_k_histogram": {
         "5": 27
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -5198,7 +5175,7 @@
       "selected_k_histogram": {
         "5": 24
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -5207,7 +5184,6 @@
   "3845": {
     "true_h24_current_gt_unanchored": {
       "boundaries": [
-        70,
         90
       ],
       "denoising_convergence_threshold_value": null,
@@ -5236,7 +5212,7 @@
       "selected_k_histogram": {
         "5": 24
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -5245,7 +5221,7 @@
   "3783": {
     "true_h24_current_gt_unanchored": {
       "boundaries": [
-        30,
+        25,
         60,
         90,
         115
@@ -5276,7 +5252,7 @@
       "selected_k_histogram": {
         "5": 31
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -5311,7 +5287,7 @@
       "selected_k_histogram": {
         "5": 11
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -5346,7 +5322,7 @@
       "selected_k_histogram": {
         "5": 14
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -5381,7 +5357,7 @@
       "selected_k_histogram": {
         "5": 11
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -5416,7 +5392,7 @@
       "selected_k_histogram": {
         "5": 12
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -5451,7 +5427,7 @@
       "selected_k_histogram": {
         "5": 11
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -5486,7 +5462,7 @@
       "selected_k_histogram": {
         "5": 11
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -5521,7 +5497,7 @@
       "selected_k_histogram": {
         "5": 13
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -5556,7 +5532,7 @@
       "selected_k_histogram": {
         "5": 14
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -5564,9 +5540,7 @@
   },
   "3792": {
     "true_h24_current_gt_unanchored": {
-      "boundaries": [
-        25
-      ],
+      "boundaries": [],
       "denoising_convergence_threshold_value": null,
       "input_delta_bic": null,
       "input_delta_bic_by_probe": {
@@ -5593,7 +5567,7 @@
       "selected_k_histogram": {
         "5": 13
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -5601,7 +5575,9 @@
   },
   "3793": {
     "true_h24_current_gt_unanchored": {
-      "boundaries": [],
+      "boundaries": [
+        20
+      ],
       "denoising_convergence_threshold_value": null,
       "input_delta_bic": null,
       "input_delta_bic_by_probe": {
@@ -5628,7 +5604,7 @@
       "selected_k_histogram": {
         "5": 15
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -5663,7 +5639,7 @@
       "selected_k_histogram": {
         "5": 11
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -5698,7 +5674,7 @@
       "selected_k_histogram": {
         "5": 12
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -5706,9 +5682,7 @@
   },
   "3796": {
     "true_h24_current_gt_unanchored": {
-      "boundaries": [
-        25
-      ],
+      "boundaries": [],
       "denoising_convergence_threshold_value": null,
       "input_delta_bic": null,
       "input_delta_bic_by_probe": {
@@ -5735,7 +5709,7 @@
       "selected_k_histogram": {
         "5": 13
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -5770,7 +5744,7 @@
       "selected_k_histogram": {
         "5": 13
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -5807,7 +5781,7 @@
       "selected_k_histogram": {
         "5": 15
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -5842,7 +5816,7 @@
       "selected_k_histogram": {
         "5": 11
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -5877,7 +5851,7 @@
       "selected_k_histogram": {
         "5": 12
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -5912,7 +5886,7 @@
       "selected_k_histogram": {
         "5": 12
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -5921,6 +5895,7 @@
   "3802": {
     "true_h24_current_gt_unanchored": {
       "boundaries": [
+        20,
         50
       ],
       "denoising_convergence_threshold_value": null,
@@ -5949,7 +5924,7 @@
       "selected_k_histogram": {
         "5": 17
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -5987,7 +5962,7 @@
       "selected_k_histogram": {
         "5": 34
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -6024,7 +5999,7 @@
       "selected_k_histogram": {
         "5": 33
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -6063,7 +6038,7 @@
       "selected_k_histogram": {
         "5": 40
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -6102,7 +6077,7 @@
       "selected_k_histogram": {
         "5": 38
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -6112,7 +6087,6 @@
     "true_h24_current_gt_unanchored": {
       "boundaries": [
         40,
-        80,
         115
       ],
       "denoising_convergence_threshold_value": null,
@@ -6141,7 +6115,7 @@
       "selected_k_histogram": {
         "5": 37
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -6179,7 +6153,7 @@
       "selected_k_histogram": {
         "5": 38
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -6188,7 +6162,6 @@
   "3192": {
     "true_h24_current_gt_unanchored": {
       "boundaries": [
-        25,
         75,
         125
       ],
@@ -6218,7 +6191,7 @@
       "selected_k_histogram": {
         "5": 39
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -6256,7 +6229,7 @@
       "selected_k_histogram": {
         "5": 32
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -6295,7 +6268,7 @@
       "selected_k_histogram": {
         "5": 37
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -6332,7 +6305,7 @@
       "selected_k_histogram": {
         "5": 35
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -6341,7 +6314,6 @@
   "3196": {
     "true_h24_current_gt_unanchored": {
       "boundaries": [
-        70,
         110
       ],
       "denoising_convergence_threshold_value": null,
@@ -6370,7 +6342,7 @@
       "selected_k_histogram": {
         "5": 34
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -6380,7 +6352,6 @@
     "true_h24_current_gt_unanchored": {
       "boundaries": [
         40,
-        75,
         110
       ],
       "denoising_convergence_threshold_value": null,
@@ -6409,7 +6380,7 @@
       "selected_k_histogram": {
         "5": 35
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -6419,7 +6390,6 @@
     "true_h24_current_gt_unanchored": {
       "boundaries": [
         40,
-        95,
         120
       ],
       "denoising_convergence_threshold_value": null,
@@ -6448,7 +6418,7 @@
       "selected_k_histogram": {
         "5": 35
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -6486,7 +6456,7 @@
       "selected_k_histogram": {
         "5": 33
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -6495,7 +6465,7 @@
   "3200": {
     "true_h24_current_gt_unanchored": {
       "boundaries": [
-        50,
+        20,
         120
       ],
       "denoising_convergence_threshold_value": null,
@@ -6524,7 +6494,7 @@
       "selected_k_histogram": {
         "5": 37
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -6533,7 +6503,6 @@
   "3201": {
     "true_h24_current_gt_unanchored": {
       "boundaries": [
-        70,
         90
       ],
       "denoising_convergence_threshold_value": null,
@@ -6562,7 +6531,7 @@
       "selected_k_histogram": {
         "5": 29
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -6600,7 +6569,7 @@
       "selected_k_histogram": {
         "5": 33
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -6638,7 +6607,7 @@
       "selected_k_histogram": {
         "5": 32
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -6676,7 +6645,7 @@
       "selected_k_histogram": {
         "5": 35
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -6713,7 +6682,7 @@
       "selected_k_histogram": {
         "5": 40
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -6751,7 +6720,7 @@
       "selected_k_histogram": {
         "5": 23
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -6760,8 +6729,7 @@
   "3461": {
     "true_h24_current_gt_unanchored": {
       "boundaries": [
-        25,
-        55
+        30
       ],
       "denoising_convergence_threshold_value": null,
       "input_delta_bic": null,
@@ -6789,7 +6757,7 @@
       "selected_k_histogram": {
         "5": 19
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -6826,7 +6794,7 @@
       "selected_k_histogram": {
         "5": 23
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -6835,8 +6803,7 @@
   "3463": {
     "true_h24_current_gt_unanchored": {
       "boundaries": [
-        40,
-        80
+        40
       ],
       "denoising_convergence_threshold_value": null,
       "input_delta_bic": null,
@@ -6864,7 +6831,7 @@
       "selected_k_histogram": {
         "5": 22
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -6901,7 +6868,7 @@
       "selected_k_histogram": {
         "5": 24
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -6938,7 +6905,7 @@
       "selected_k_histogram": {
         "5": 22
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -6975,7 +6942,7 @@
       "selected_k_histogram": {
         "5": 21
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -7012,7 +6979,7 @@
       "selected_k_histogram": {
         "5": 19
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -7021,8 +6988,7 @@
   "3468": {
     "true_h24_current_gt_unanchored": {
       "boundaries": [
-        40,
-        60
+        40
       ],
       "denoising_convergence_threshold_value": null,
       "input_delta_bic": null,
@@ -7050,7 +7016,7 @@
       "selected_k_histogram": {
         "5": 22
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -7087,7 +7053,7 @@
       "selected_k_histogram": {
         "5": 22
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -7125,7 +7091,7 @@
       "selected_k_histogram": {
         "5": 29
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -7134,9 +7100,7 @@
   "3471": {
     "true_h24_current_gt_unanchored": {
       "boundaries": [
-        25,
         45,
-        90,
         120
       ],
       "denoising_convergence_threshold_value": null,
@@ -7165,7 +7129,7 @@
       "selected_k_histogram": {
         "5": 30
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -7202,7 +7166,7 @@
       "selected_k_histogram": {
         "5": 22
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -7239,7 +7203,7 @@
       "selected_k_histogram": {
         "5": 22
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -7276,7 +7240,7 @@
       "selected_k_histogram": {
         "5": 20
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -7313,7 +7277,7 @@
       "selected_k_histogram": {
         "5": 20
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -7350,7 +7314,7 @@
       "selected_k_histogram": {
         "5": 19
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -7359,8 +7323,7 @@
   "3477": {
     "true_h24_current_gt_unanchored": {
       "boundaries": [
-        35,
-        70
+        35
       ],
       "denoising_convergence_threshold_value": null,
       "input_delta_bic": null,
@@ -7388,7 +7351,7 @@
       "selected_k_histogram": {
         "5": 21
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -7397,8 +7360,7 @@
   "3478": {
     "true_h24_current_gt_unanchored": {
       "boundaries": [
-        35,
-        75
+        35
       ],
       "denoising_convergence_threshold_value": null,
       "input_delta_bic": null,
@@ -7426,7 +7388,7 @@
       "selected_k_histogram": {
         "5": 21
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385
@@ -7463,7 +7425,7 @@
       "selected_k_histogram": {
         "5": 20
       },
-      "threshold": 0.03230457752943039,
+      "threshold": 0.0015164753422141075,
       "threshold_scope": "dataset",
       "threshold_group": "dataset",
       "threshold_pool_points": 3385

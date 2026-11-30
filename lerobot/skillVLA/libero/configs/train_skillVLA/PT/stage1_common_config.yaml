@@ -1,6 +1,36 @@
 skillvla_backbone: groot_integrate  # pi05 | groot_integrate | groot_seperate
 # GR00T starts from models/groot_n1_7_base and uses .venv_groot_lerobot.
 
+# GR00T 선택 시 아래 값이 component YAML의 pi0.5 학습 설정보다 우선.
+# 완료된 일반 GR00T N1.7 lab_lr 학습과 같은 optimizer/schedule.
+groot_training:
+  use_bf16: true  # native VLM/Expert BF16 연산, 추가 SkillVLA 모듈 FP32 연산
+  uv_conditioning: attention_ffn  # attention | attention_ffn (VSA; 강화형은 폴더명에 _uvffn)
+  bottleneck: {tokens: 100, width: 256, heads: 4}
+  # Cross 자리만 새 reader로 교체. 일반 97개/aux 3개를 별도로 읽음.
+  # seperate는 visual/condition 교대 mask 유지; condition에서는 visual aux를 읽지 않음.
+  bridge: {mode: gated, heads: 8, gate_init: 0.01}  # native | gated
+  # 아래 값은 pretrained N1.7 고정 구조. 다른 값이면 제출 전에 오류 처리.
+  # pi0.5용 last_n_layers=9 / inference_steps 설정 대신 이 값을 사용.
+  native:
+    expert_layers: 32
+    early_expert_layers: 16
+    vlm_layers: 16
+    vl_frontend_layers: 4
+    max_action_dim: 132
+    max_state_dim: 132
+    inference_steps: 4
+    timestep_buckets: 1000
+  # 이미지 설정은 base checkpoint의 processor_config.json을 따름.
+  # 현재 0.95 crop → 256, 학습 random / 평가 center, 모든 view에 동일 상대 위치.
+  optimizer:
+    base_lr: 1.6e-5
+    betas: [0.9, 0.999]
+    eps: 1.0e-8
+    weight_decay: 1.0e-5
+    grad_clip_norm: 1.0
+  schedule: {lr_mode: warmup_constant, warmup_steps: 1000}
+
 dataset:
   skillvla_root: skillvla
   source: libero_90_full_full

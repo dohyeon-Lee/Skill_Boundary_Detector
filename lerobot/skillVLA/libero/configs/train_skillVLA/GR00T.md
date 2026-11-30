@@ -1,106 +1,152 @@
 # SkillVLA backbone selection
 
 Set `skillvla_backbone` in `PT/stage1_common_config.yaml` or
-`FT/newtask_ft_common_config.yaml`:
+`FT/newtask_ft_common_config.yaml` to `pi05`, `groot_integrate`, or
+`groot_seperate` (the selector spelling is intentional). pi0.5 retains its
+existing implementation. Both GR00T variants initialize the VLM and action
+expert from `models/groot_n1_7_base`, with strict pretrained weight validation.
+The usual PT/FT VSA and Predictor scripts select `.venv_groot_lerobot`.
 
-```yaml
-skillvla_backbone: pi05  # pi05 | groot_integrate | groot_seperate
-```
+## Agreed GR00T VSA contract
 
-`pi05` keeps the existing model, environment, checkpoint names, and launch path.
-Both GR00T choices initialize the VLM **and action expert** from
-`models/groot_n1_7_base` (NVIDIA GR00T N1.7). New SkillVLA readers, conditioning
-projections, auxiliary heads and termination branch start fresh. Loading fails
-if any pretrained weight is missing or incompatible.
+New PT configurations save `groot_training_revision: pi05_aligned_v1` and add
+`_aligned1` to the output name. This versions the complete data, architecture,
+precision and FT contract. Historical checkpoints without this metadata migrate
+to `legacy_v0` and reconstruct their original implementation. Loading or resuming
+with a conflicting revision fails. Changing code does not restart running jobs.
 
-The existing `PT/VSA`, `PT/Predictor`, `FT/VSA`, and `FT/Predictor` submit scripts
-dispatch GR00T jobs to `.venv_groot_lerobot` while reusing the shared SkillVLA
-dataset, trainer, checkpoint retention, and monitoring. No separate recipe
-copies are necessary. Output names include `groot_integrate` or
-`groot_seperate`; the latter spelling is intentional and is part of the selector.
+1. Action FM pads targets to native **132 dimensions before sampling noise**.
+   Training and inference diffuse the entire padded vector. Only actual action
+   dimensions (LIBERO: 7) and valid steps contribute to loss; inference returns
+   the actual 7 dimensions. Default action loss divides the batch-wide squared
+   error sum by the total valid-step count times actual action dimension.
+   `reduction="none"` retains per-sample means for diagnostics.
+2. Skill injection uses a normally initialized single Linear, matching pi0.5
+   SkillVLA. It broadcasts only to action/full-skill tokens in early self blocks;
+   the native proprio token is excluded from this broadcast.
+3. `groot_training.uv_conditioning: attention_ffn` conditions both attention
+   normalization and FFN normalization in the early half, **including proprio**.
+   UV-to-time projection retains its pi0.5 MLP/zero-final initialization; extra
+   FFN affine heads start at zero. Late blocks retain native conditioning.
+   Native ordinary residuals remain; no conditional residual gate is added.
+   Historical `attention` mode remains loadable. FT inherits its source mode.
+4. Two independent recurrent banks contain 100 tokens each, width 256, 4 heads.
+   Readers keep their query and memory norms. Bank output uses a plain Linear
+   256→2048, without an extra output LayerNorm. Full-skill readout remains
+   LayerNorm→Linear→LayerNorm→Linear (`groot_bottleneck_readout_revision: pi05_v1`).
+5. Both readers receive the last VLM tap **after the native final RMSNorm**;
+   intermediate layer taps retain their original locations. Termination applies
+   its private memory norm after detach. The action banks share their own norm.
+6. Skill/UV prompt text matches pi0.5 formatting (`.6g`, 256 UV bins and its
+   punctuation) with the State field removed. Native Qwen tokenization/chat
+   templates and causal attention remain. No proprio enters the VLM prompt.
+7. Images follow the base checkpoint's `processor_config.json`, including
+   float→uint8 conversion and cv2 `INTER_AREA`. Current assets specify shortest
+   edge 256, crop fraction .95 (243 pixels for a square 256 input), then resize
+   back to 256. Train uses random crop; eval uses center crop. A sample shares
+   one relative crop position across cameras/time. The old independent230crop /
+   224-bilinear path is legacy only. Predictor's separate1.1zoom is not added;
+   the extra pi0.5 VSA Top zoom is rejected for this native contract.
+8. Pixel-center affine geometry drives UV inputs, clean patch labels and inverse
+   video overlays. Finite offscreen targets retain nearest-border supervision.
+   Native crop transforms run before clipping; the same clipped UV feeds VLM
+   text and Expert conditioning. Invalid projection checks and exclusion of the
+   wrist gripper's own visible patch remain. XYZ labels stay in their raw frame.
+9. During training, endpoint XYZ receives independent Uniform[-.01,.01] metre
+   noise on each axis, then projects through calibrated Top camera geometry and
+   the native crop. Both VLM and Expert receive that one noisy UV. Aux/full-skill
+   targets remain clean; evaluation adds no noise. Training requires calibrated
+   camera matrices and valid endpoints.
+10. Parameters remain FP32. With `groot_training.use_bf16: true`, native VLM,
+    DiT and VL frontend compute under BF16 autocast. Added SkillVLA readers,
+    projections, full-skill I/O, visual auxiliary heads and termination compute
+    in FP32. Casts occur at native-module boundaries; targets/losses remain FP32.
+11. With `freeze_expert: true`, FT freezes native DiT, state/action encoders,
+    action decoder, position/output modules, skill/UV projections and plan I/O.
+    **Native `vlln` and all four VL self-attention layers remain trainable**.
+    Motion modules stay in eval mode; frontend follows train/eval mode. New
+    bottlenecks/output projections/visual heads/termination remain trainable.
+12. The readable `groot_training.bottleneck` settings select the custom bank
+    geometry. `groot_training.native` documents pretrained constants; conflicting
+    values fail before training. Resolved/saved `groot_native_settings` records
+    actual depths, padded dimensions, timestep/noise convention and image assets.
+    Native inference uses 4 updates and 1000 timestep buckets, rather than the
+    shared pi0.5 inference setting. Native layer counts are 32 (early16), VLM16,
+    VL frontend4; pi0.5's last-n9 field does not determine GR00T depth.
 
-## Model contract
+## Preserved native and shared behavior
 
-- Native causal Cosmos/Qwen3-VL, 16 VLM layers; native 32-block DiT with its
-  cross/self attention, AdaLN, state/action encoders, and action decoder.
-- Native normalized current proprio remains a state token in the expert.
-  It is never added to the VLM's skill/UV prompt.
-- Two independent recurrent 100-token bottlenecks read all VLM layers.
-  The first 8 cross+self pairs use the lower bank; the final 8 use the upper.
-  Expert cross-attention only sees these banks.
-- `groot_integrate`: all expert cross blocks read the whole 100-token bank.
-- `groot_seperate`: 50 visual and 50 condition tokens, with shared self-attention
-  between them; native text/image cross-attention alternation reads the
-  corresponding half. Top/Wrist/XYZ auxiliary queries belong to the visual half.
-- Skill broadcasts and UV-to-AdaLN conditioning act in the first half only;
-  state tokens are excluded from the skill broadcast.
-- Full-skill denoising shares the first half of the expert. Existing B-spline
-  length, quantile normalization and optional pose6+gripper-action representation
-  apply. It uses separate input/output heads.
-- Detached per-layer termination readers have their own parameters and gradient
-  clipping. Existing transition randomization, previous-skill code/UV, and
-  post-end supervision are shared unchanged.
-- Predictor keeps the existing mode2 skill and UV readers, losses and crop/UV
-  transforms, replacing its underlying VLM with GR00T's pretrained VLM.
+`groot_integrate` cross-attention reads the complete100-token bank.
+`groot_seperate` uses50visual/50condition tokens with shared mixing and native
+text/image alternation over the corresponding half. Aux queries remain in the
+visual half. Native `vlln` and VL self-attention process each bank separately.
+There is no raw VLM→Expert bypass. The default saved bridge contract is `native`.
 
-VSA camera preprocessing uses a native 256→230 crop (random during training,
-center during inference), then a 224 input to its 16-pixel patch encoder.
-UV conditions and patch labels follow that crop. The optional extra SkillVLA
-Top crop also transforms current/past UV labels consistently. Native GR00T's
-noise-at-zero flow convention and four inference updates are retained.
+`groot_training.bridge: {mode: gated, heads: 8, gate_init: 0.01}` selects the
+gated-reader experiment for integrate or separate. Only the 16 native Cross slots are replaced;
+the 16 Self blocks, native AdaLN/FFN and proprio route remain. Each expert half
+shares one fresh general97 attention and one fresh aux3 attention, with separate
+per-Cross-slot `tanh` gates initialized at0.01. The old Cross modules are removed,
+not run in parallel. New readers/gates compute inFP32 and remain trainable inFT.
+No extra query normalization is inserted after native AdaLN. Gate means are
+logged under `bottleneck_bridge/{lower,upper}/{general,aux}_gate_mean`.
+The saved bridge fields reconstruct checkpoint architecture and reject mismatched
+resume/load overrides. Output names include `gatedbridge`, head count and gate
+initializer. `bspline.gripper_action: false` uses the existing8D proprio targets
+(pose6 + two finger qpos), identified by `proprio8` in gated-run names.
+Separate keeps its native condition/visual alternation: condition Cross slots
+read the50 condition tokens through the general reader, with no aux update;
+visual Cross slots read47 general visual tokens plus3 aux tokens. Empty aux
+reads are skipped to avoid all-masked attention. Recurrent token mixing and the
+native VL frontend remain the same as the existing separate implementation.
 
-Both pi0.5 and GR00T SkillVLA defer auxiliary logging scalars to the shared
-trainer's collection. The two banks reuse geometry, patch distributions and
-normalized XYZ targets only within the current forward. This cache is discarded
-on exit (including exceptions); every subsequent crop/UV gets fresh labels.
-Only immutable quantiles, camera calibration tensors and patch-grid axes are
-cached across forwards, keyed by their values, device and dtype. These caches
-are transient and add no checkpoint keys or changes to the loss/reduction/RNG.
+Native expert proprio, learned action/full-skill positions, causal VLM masks,
+vision patch merging, cross/self blocks and noise-at-zero timing remain.
+Full-skill FM shares the early half, with separate I/O and clean B-spline
+targets/quantile statistics: proprio8 by default, or pose6+gripper-action7D
+when `bspline.gripper_action` is enabled. Optional historical
+proprio AdaLN termination is still loadable; default termination has no proprio.
+Termination gradients never enter the VLM/Expert, and its clipping is separate.
+Transition randomization and current/past/post-end supervision remain shared.
 
-Saved policies use `type: skill_expert` / `skill_aux` to retain the common
-dataset/processor contract. The existing semantic architecture label still
-selects the dual-bottleneck data targets; `skillvla_backbone` selects the actual
-model implementation. The GR00T adapter derives layer counts from GR00T rather
-than treating the legacy `9_9` label as its layer count.
+Predictor keeps existing mode2 readers, losses and crop/UV transforms, replacing
+only its pretrained VLM. An external pi0.5 Predictor can be used if FSQ codebook
+and targets match. Predictor backbone is selected independently by its checkpoint.
 
-## FT source
+## Optimizer and FT configuration
 
-GR00T FT resolves the matching component's PT run from the current PT recipe
-and uses its 100k checkpoint. It rejects pi0.5 or the other GR00T variant.
-For a different PT source, set the override in the same FT common YAML:
+Both GR00T selectors use the completed general N1.7 lab recipe: AdamW LR1.6e-5,
+betas(.9,.999), epsilon1e-8, weight decay1e-5 and clip1.0. Bias/norm parameters
+have no weight decay. Warmup is1000 PT updates /500 FT updates, then constant LR.
+GR00T LR does not multiply by GPU count. The common `groot_training` block
+supersedes the component YAML's pi0.5 optimizer/schedule only for GR00T.
 
-```yaml
-warm_start:
-  backend_sources:
-    groot_integrate:
-      vsa_checkpoint: {run: YOUR_GROOT_PT_VSA_RUN, checkpoint: "100000"}
-      predictor_checkpoint: {run: YOUR_GROOT_PT_PREDICTOR_RUN, checkpoint: "100000"}
-```
+FT auto-selects the matching100k PT run and inherits architecture/statistics,
+crop/UV revision, B-spline representation and transition randomization. Override
+`warm_start.backend_sources.<backend>.vsa_checkpoint: {run: NAME, checkpoint: "100000"}`
+to select another run. Source revisions remain inherited, including legacy ones.
+A changed training/optimizer contract requires a fresh output; resume refuses
+conflicting settings instead of silently restoring old values.
 
-FT inherits architecture, state/action statistics, B-spline representation,
-transition randomization and predictor geometry from its PT checkpoint.
-The existing FT adaptation toggles and per-task episode selection apply.
-`freeze_expert: true` freezes the entire native action head (including its VL
-normalization/self-attention frontend), skill/UV projections and trajectory
-input/output heads. Loss still passes through those frozen modules to the
-trainable VLM and bottlenecks; visual auxiliary and termination heads train.
+## Evaluation, assets and verification
 
-## Runtime assets and checks
+Use the existing PT/FT eval YAMLs and `submit_eval.sh`. Saved VSA metadata selects
+the runtime and matching implementation. LIBERO simulation versions remain the
+same. Full-skill overlays sample the trained auxiliary flow with isolated RNG.
+W&B exposes action, B-spline, patch, XYZ, termination and per-bank diagnostics.
 
-Install the isolated environment with `bash setup_env.sh --groot-only`.
-The GR00T base already contains the VLM weights; Cosmos tokenizer/image processor
-sidecars are also required. To reuse the project HF cache, or download only those
-small assets if absent, run from the repository root:
+The external pi0.5 Predictor retains its PaliGemma image/text embedding scales
+inside the newer GR00T Transformers environment through `pi_gemma.py` runtime
+compatibility. This does not change its checkpoint weights or GR00T GT training.
+
+Install with `bash setup_env.sh --groot-only`. Model weights and native processor
+configuration are required. Cosmos tokenizer/image sidecars are prepared by:
 
 ```bash
 .venv_groot_lerobot/bin/python lerobot/skillVLA/libero/configs/train_skillVLA/PT/src/groot/prepare_assets.py
 ```
 
-This stores them under `models/groot_n1_7_base/processor`, so remote launchers
-transfer them with the model. Runtime falls back to the native Cosmos processor
-repository/cache if that directory is absent. An incomplete tokenizer is rejected.
-
-To inspect a resolved job without starting training:
+Inspect a resolved configuration without launching:
 
 ```bash
 .venv_groot_lerobot/bin/python lerobot/skillVLA/libero/configs/train_skillVLA/PT/src/groot/train.py \
@@ -108,13 +154,11 @@ To inspect a resolved job without starting training:
   --phase pt --component VSA --print-only
 ```
 
-Numerical CPU checks (native small Qwen3-VL and native small GR00T DiT):
+CPU tests use real small native Qwen/DiT modules and the pinned processor's pixel
+transform. They verify causal taps/final RMSNorm, native image pixels and UV,
+padded action diffusion, FP32 adapters, gradient separation, FT module modes,
+strict checkpoint reconstruction, legacy compatibility and PT/FT inheritance:
 
 ```bash
-PYTHONPATH=lerobot/src OMP_NUM_THREADS=1 HF_HUB_OFFLINE=1 .venv_groot_lerobot/bin/python -m pytest \
-  --confcutdir=lerobot/tests/policies/skill_groot lerobot/tests/policies/skill_groot -q
+PYTHONPATH=lerobot/src OMP_NUM_THREADS=4 .venv_groot_lerobot/bin/python -m pytest -q lerobot/tests/policies/skill_groot
 ```
-
-The tests cover causal attention/camera masks, both expert memory layouts,
-main/termination gradient separation, full-skill prefix gradients, FT freezing,
-Predictor mode2, strict checkpoint round trips, and PT/FT configuration inheritance.

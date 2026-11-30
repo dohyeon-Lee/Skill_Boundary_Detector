@@ -2,17 +2,18 @@
 # 모델                               top_crop.enabled   bspline.gripper_action
 # termbn_detach                       false              false
 # termbn_detach_topcrop1p1_gripaction   true               true
-# termbn_detach_gripaction             false              true   (현재)
+# termbn_detach_gripaction             false              true
+# 현재 GR00T gated bridge 실험: top_crop=false / gripper_action=false.
 # 이름의 topcrop1p1 / gripaction은 자동 추가됨.
 # 데이터셋·transition randomization·기본 모델은 ../stage1_common_config.yaml에서 설정.
 stage1_common: true
 stage1_component: VSA
 
 run:
-  suffix: base
+  suffix: base_n17opt_bf16_heads4_ln
 
 
-# Termination 전용 18층 bottleneck (토큰 8개, 폭 256)
+# Termination 전용 bottleneck (VLM과 같은 층수, 토큰 8개, 폭 256)
 # 기존 스킬 랜덤화·이전 스킬 UV·종료 후 10스텝 정답 규칙 유지.
 # 전용 분기만 학습하며, 본류와 gradient clipping도 분리.
 vlm_termination:
@@ -21,6 +22,7 @@ vlm_termination:
   target_sigma: 1.0
   positive_weight: 2.0
   post_end_steps: 10       # 스킬 종료 후 추가 양성 구간
+  proprio_conditioning: none  # none | adaln. none: 종료 분기에 proprio를 추가하지 않음.
 
 
 architecture:
@@ -47,7 +49,7 @@ mask_actions_after_skill_end: true
 bspline:
   tokens: 30
   weight: 1.0
-  gripper_action: true  # true: pose 6D + gripper action 1D / false: 기존 proprio 8D
+  gripper_action: false  # true: pose 6D + gripper action 1D / false: 기존 proprio 8D
 
 # 학습·저장
 training:
@@ -61,6 +63,7 @@ training:
     gpus: 1
 
   optimizer:
+    # pi0.5 값. GR00T 선택 시 common의 groot_training 설정 사용.
     base_lr: 2.5e-05
     dino_lr_scale: 1.0
 

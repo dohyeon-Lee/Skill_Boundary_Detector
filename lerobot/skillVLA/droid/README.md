@@ -385,6 +385,93 @@ source is never locked or modified. Changed selection, action conventions or
 calibration require a new `output_name`; changing CPU worker count does not.
 Completed caches with damaged files cause an error rather than deletion.
 
+## Personal realworld coffee data from HF
+
+The registered `coffee_making` source is
+`Dohyeon-Lee-02/SkillVLA:dataset_realworld/coffee_making/success/lerobot`.
+It contains 25 successful episodes / 20,030 frames at 15 Hz, with one external
+camera and one wrist camera. It is independent of the raw public DROID source.
+
+From `configs/generate_training_dataset/download_dataset`:
+
+```bash
+./prepare_dataset.sh --dataset coffee_making --download --dry-run
+./prepare_dataset.sh --dataset coffee_making --download
+# Optional existing allocation / 16 CPU episode workers:
+./prepare_dataset.sh --JOB_ID --16 --dataset coffee_making --download
+```
+
+These commands select coffee only for that launch; the active global
+`success_5k/without_deformable` selection stays unchanged. Existing HF login is
+used over direct HTTPS, avoiding inherited localhost proxies. The download is
+pinned to one repository commit, checks all original files against HF checksums,
+and resumes partial files. Raw data is stored at the same relative path as HF;
+the conversion defaults to `dataset_DROID/coffee_making`. No new GPU is requested.
+Insufficient storage stops the download without automatic resubmission.
+
+To run the selected coffee source on Yonsei instead:
+
+```bash
+./prepare_dataset.sh --download --yonsei-plan            # no SSH or submission
+./prepare_dataset.sh --download --yonsei-check           # read-only SSH preflight
+./prepare_dataset.sh --download --yonsei                 # YAML worker count
+./prepare_dataset.sh --download --yonsei --workers 16    # override CPU workers
+```
+
+The shared remote launcher freezes current code and the resolved source/action
+settings; a Git commit/push/pull is not required. It uploads no local raw,
+partial, or converted dataset. Yonsei downloads HF directly using **Yonsei's own
+HF login**. Conversion runs as one CPU-only `sbatch` job using `cpu_partition`,
+`cpu_qos` and `cpu_account` from `servers/yonsei.yaml`, with
+`workers * encoder_threads` CPUs, at least 16 GiB RAM (2 GiB per worker), and an
+8-hour limit. No GPU is requested. Lab `--JOB_ID` selectors are rejected for
+remote preparation; use `--workers N` to choose parallelism.
+
+Original HF downloads and completed conversions persist in the main Yonsei
+workspace, outside per-launch code snapshots. Locks and completed-episode caches
+protect against duplicate writes and allow a later invocation to resume.
+This command does not cancel or restart an existing lab conversion.
+
+The Yonsei monitor waits for the actual CPU job to succeed, then automatically
+collects the complete **converted** dataset (`data`, videos, camera/EEF metadata,
+statistics and completion manifest) back to the lab. Raw HF files remain on
+Yonsei. Collection is resumable and first verifies rsync checksums, then decodes
+and validates the converted episodes before atomically publishing the folder.
+The usual destination is `dataset_DROID/coffee_making`; existing local data is
+preserved and a colliding result receives a unique `_yonsei` name. Paths stored
+as provenance are retained unchanged. Collection continues after terminal/UI
+closure; launch/job/collection state is under `.cache/yonsei_launches/<id>/`.
+Failed jobs never trigger result publication or automatic job resubmission.
+
+The confirmed original `action` is **seven absolute joint-position targets +
+absolute gripper**, not a recorded velocity command. In `dataset_config.yaml`,
+`realworld_action_mode` selects:
+
+| Value | Converted primary action |
+| --- | --- |
+| `joint_velocity` (default for this source) | `(target joints - same-frame measured joints) / 0.2` + original gripper |
+| `joint_position` | Original joint-position targets + original gripper |
+
+The velocity option reproduces the official DROID
+[`joint_delta_to_velocity`](https://github.com/droid-dataset/droid/blob/main/droid/robot_ik/robot_ik_solver.py)
+conversion. This is a **normalized controller command, not rad/s**. It does not
+differentiate consecutive targets, replace commands with measured velocities,
+or clip values. Deployment must use the corresponding DROID position-increment
+controller and the same observation/action timing. The derived command's
+formula and origin are recorded in metadata; it is not labelled as a recorded
+command. Changing the action convention requires a new `output_name` after a
+conversion has already been created.
+
+Both modes preserve `source.action.recorded`, original 24D state, seven joint
+targets, measured joint velocities, EEF XYZ/Euler/rotation-vector poses, language,
+and all numeric source fields. Camera intrinsics, dynamic camera-to-base
+extrinsics, wrist camera-to-EEF transforms and timestamps are retained.
+Video uses the same letterbox geometry as public DROID, with adjusted intrinsics;
+the missing second external camera is never synthesized. Episode/frame mappings
+to the packed source videos are kept. Calibration timestamps are recorded ROS
+timestamps, not a claim of hardware synchronization. No frames are removed by
+the training-only idle filter.
+
 ## Actions and measured poses
 
 `action_mode` controls only the primary `action` and `observation.state`.

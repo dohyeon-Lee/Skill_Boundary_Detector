@@ -188,6 +188,7 @@ PY
         --policy.gradient_checkpointing=false \
         --env.type=libero \
         --env.task="${TARGET_TASK}" \
+        --env.terminate_on_success=true \
         --env.task_ids="${worker_task_ids}" \
         --env.init_state_offset="${EPISODE_OFFSET}" \
         --env.max_parallel_tasks="${MAX_PARALLEL_TASKS}" \

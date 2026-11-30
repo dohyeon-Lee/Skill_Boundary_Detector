@@ -2684,6 +2684,11 @@ def build_settings(config: dict) -> dict:
     )
     settings = {
         "project_root": project_root,
+        "eval_venv_name": ".venv_groot_lerobot" if any(
+            json.loads((Path(model["policy_path"]) / "config.json").read_text())
+            .get("skillvla_backbone", "pi05").startswith("groot_")
+            for model in resolved
+        ) else ".venv",
         "lerobot_root": project_root / "lerobot",
         "models_json": models_json,
         "model_count": model_count,

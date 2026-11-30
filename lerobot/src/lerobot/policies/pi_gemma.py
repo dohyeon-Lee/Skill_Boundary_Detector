@@ -281,6 +281,25 @@ class PiGemmaModel(GemmaModel):  # type: ignore[misc]
 
     def __init__(self, config: GemmaConfig, **kwargs):
         super().__init__(config, **kwargs)
+        # New Transformers versions moved sqrt(hidden_size) into Gemma's
+        # embedding module. pi0.5/SkillVLA explicitly scale prefix embeddings
+        # at their call sites, so keep the original plain lookup here.
+        # Reuse the initialized Parameter without allocation or RNG changes.
+        if hasattr(self.embed_tokens, "embed_scale"):
+            original = self.embed_tokens
+            plain = nn.Embedding(
+                original.num_embeddings,
+                original.embedding_dim,
+                original.padding_idx,
+                max_norm=original.max_norm,
+                norm_type=original.norm_type,
+                scale_grad_by_freq=original.scale_grad_by_freq,
+                sparse=original.sparse,
+                device="meta",
+                dtype=original.weight.dtype,
+            )
+            plain.weight = original.weight
+            self.embed_tokens = plain
         # if not getattr(config, "use_adarms", False):
         #     return
         cond_dim = getattr(config, "adarms_cond_dim", None)
@@ -429,6 +448,22 @@ class PaliGemmaModelWithPiGemma(PaliGemmaModel):
     def __init__(self, config):
         super().__init__(config)
         self.language_model = PiGemmaModel(config.text_config)
+
+    def get_image_features(self, pixel_values, **kwargs):
+        """Preserve pi0.5's image scale across Transformers API changes.
+
+        The older PaliGemma API divides projected patches by sqrt(text width),
+        which pi0.5/SkillVLA callers undo when embedding the prefix. The
+        newer base method removed that division; inheriting it
+        silently amplifies images relative to language by sqrt(width).
+        Spell out the original computation instead of guessing the version.
+        """
+        return_dict = kwargs.pop("return_dict", True)
+        image_outputs = self.vision_tower(pixel_values, return_dict=True, **kwargs)
+        image_outputs.pooler_output = self.multi_modal_projector(
+            image_outputs.last_hidden_state
+        ) / (self.config.text_config.hidden_size ** 0.5)
+        return image_outputs.to_tuple() if return_dict is False else image_outputs
 
 
 class PaliGemmaForConditionalGenerationWithPiGemma(PaliGemmaForConditionalGeneration):

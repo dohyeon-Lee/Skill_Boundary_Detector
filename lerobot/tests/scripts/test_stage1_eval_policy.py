@@ -2215,6 +2215,33 @@ def test_panel_resume_rejects_old_final_skill_timeout_contract(tmp_path, monkeyp
     assert run_eval._load_resumed_panel_info(panel_root, spec, {"task"}, cfg) == ({"sr": 0.9}, "metrics cache")
 
 
+@pytest.mark.parametrize("old_success_stop", [None, False])
+def test_success_stop_does_not_resume_post_success_rollouts(tmp_path, monkeypatch, old_success_stop):
+    for key, value in {
+        "SKILL_END_MODE": "termination", "SKILL_END_THRESHOLD": "0.3",
+        "SKILL_END_PROGRESS_THRESHOLD": "0.95", "INFERENCE_SKILL_MAX_LENGTH": "200",
+    }.items():
+        monkeypatch.setenv(key, value)
+    cfg = SimpleNamespace(
+        eval=SimpleNamespace(n_episodes=1), policy=SimpleNamespace(n_action_steps=5),
+        env=SimpleNamespace(terminate_on_success=True), seed=1000,
+    )
+    spec = {"policy_path": "/model", "skill_source": "external", "advance_mode": "own"}
+    panel_root = tmp_path / "eval_run/panels/run"
+    cache = run_eval._panel_cache_path(panel_root)
+    cache.parent.mkdir(parents=True)
+    monkeypatch.setattr(run_eval, "_panel_artifacts_complete", lambda *args: True)
+    signature = run_eval._panel_signature(spec, {"task"}, cfg)
+    if old_success_stop is None:
+        signature.pop("terminate_on_success")
+    else:
+        signature["terminate_on_success"] = old_success_stop
+    cache.write_text(json.dumps({"signature": signature, "info": {"sr": 0.8}}))
+    assert run_eval._load_resumed_panel_info(panel_root, spec, {"task"}, cfg) == (None, None)
+    cache.write_text(json.dumps({"signature": run_eval._panel_signature(spec, {"task"}, cfg), "info": {"sr": 0.9}}))
+    assert run_eval._load_resumed_panel_info(panel_root, spec, {"task"}, cfg) == ({"sr": 0.9}, "metrics cache")
+
+
 def test_resumed_panel_assets_follow_the_renamed_eval_folder(tmp_path):
     panel = tmp_path / "FT/eval/outputs/eval_run/panels/model"
     new_video = panel / "videos/task/episode.mp4"

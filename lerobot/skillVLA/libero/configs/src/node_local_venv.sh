@@ -11,7 +11,7 @@ prepare_node_local_venv_archive() {
   local project_root="${1:?prepare_node_local_venv_archive needs PROJECT_ROOT}"
   local label="${2:-Node-local venv}"
   local source_venv
-  source_venv="$(readlink -f "${project_root}/.venv")"
+  source_venv="$(readlink -f "${3:-${project_root}/.venv}")"
   if [ ! -x "${source_venv}/bin/python" ]; then
     echo "${label}: shared interpreter is missing: ${source_venv}/bin/python" >&2
     return 1

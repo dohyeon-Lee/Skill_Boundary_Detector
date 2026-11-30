@@ -21,8 +21,9 @@ skillset_smooth_window: 7
 skillset_savgol_polyorder: 4
 skillset_score_power: 1
 
-# Initial mask는 checkpoint history인 20프레임을 자동 적용.
+# Initial mask OFF. Terminal mask만 마지막 24프레임에 적용.
 # Curvature 필터는 eval의 peak_curvature_scale: 0과 동일하게 사용하지 않음.
+initial_mask: false
 skillset_terminal_mask_frames: 24
 skillset_min_skill_len: 10
 skillset_min_skills: 1
@@ -54,7 +55,7 @@ skillset_gripper_indices: [-1]
 fsq_dataset_root: FSQ_dataset
 fsq_inputs_name: FSQ_inputs
 skillset_name: skillset
-skillset_output_suffix: ""
+skillset_output_suffix: imask0  # 기존 initial=20 빌드와 분리
 
 
 # GPU 1개 안에서 에피소드 길이에 따라 워커에 분배. 0이면 기존 GPU array 방식.

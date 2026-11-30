@@ -54,7 +54,9 @@ def test_predictor_checkpointing_reaches_every_pi_gemma_layer_and_preserves_grad
     predictor = FrozenVLMSkillPredictor.__new__(FrozenVLMSkillPredictor)
     nn.Module.__init__(predictor)
     predictor.vlm = _PredictorVLM(checkpointed)
-    predictor.gradient_checkpointing_enable()
+    predictor._train_vlm_base = True
+    predictor._train_vision_encoder = False
+    predictor.gradient_checkpointing_enable(vision=False)  # this fixture contains only the language model
 
     assert checkpointed.gradient_checkpointing is True
     assert all(layer.gradient_checkpointing for layer in checkpointed.layers)

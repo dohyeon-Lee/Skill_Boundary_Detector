@@ -65,8 +65,9 @@ class GrootVLM(nn.Module):
         from transformers.feature_extraction_utils import BatchFeature
         device = next(self.backbone.parameters()).device
         batch, cameras = images[0].shape[0], len(images)
-        frames = [F.interpolate(image.float(), size=(224, 224), mode="bilinear", align_corners=False)
-                  for image in images]
+        frames = ([image.float() for image in images] if getattr(self, "native_image_size", False) else
+                  [F.interpolate(image.float(), size=(224, 224), mode="bilinear", align_corners=False)
+                   for image in images])
         prompts, pixels = [], []
         for row in range(batch):
             content = [{"type": "image"} for _ in frames] + [{"type": "text", "text": texts[row]}]
@@ -85,6 +86,10 @@ class GrootVLM(nn.Module):
         finally:
             for hook in hooks:
                 hook.remove()
+        if getattr(self, "native_final_norm", False):
+            # The last layer hook is pre-final-RMSNorm. Preserve intermediate
+            # taps, but give both custom readers the actual final VLM output.
+            values[-1] = self.language_model.norm(values[-1])
         valid, image_mask = result.backbone_attention_mask, result.image_mask
         camera_masks = []
         merged = int(getattr(self.processor.image_processor, "merge_size", 2)) ** 2

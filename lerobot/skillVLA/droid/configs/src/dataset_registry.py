@@ -31,6 +31,9 @@ def configure(config):
                 raise ValueError(f'DROID dataset {name}: {key} must be a nonempty path')
         for key in ('raw_root', 'calibration_root', 'annotations_path'):
             config.setdefault(key, item.get(key, ''))
+        for key in ('source_format', 'hf_source', 'recorded_action_space', 'camera_mapping'):
+            if key in item:
+                config.setdefault(key, item[key])
         config.setdefault('source_dataset', item['converted_dataset'])
         config.setdefault('target_dataset', item['training_dataset'])
     # Expand dataset placeholders; checkpoint/horizon choices stay explicit.

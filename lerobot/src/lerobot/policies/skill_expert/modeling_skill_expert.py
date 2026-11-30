@@ -1737,6 +1737,12 @@ class SkillExpertPolicy(PreTrainedPolicy):
                     "skipped" if newtask_ft_skips_skill_flow(config)
                     else "computed (it trains the final norm and action head)",
                 )
+        if config.termination_only_training:
+            self._freeze_for_termination_only()
+            log.info(
+                "Term-only retrofit: all VSA weights are frozen; only the detached Term "
+                "bottleneck/head trains. Action, full-skill and visual-aux losses are bypassed."
+            )
         counts = self.parameter_counts()
         log.info(
             "Stage-1 parameters: total=%.1fM trainable=%.1fM dino=%.1fM "
@@ -1749,6 +1755,29 @@ class SkillExpertPolicy(PreTrainedPolicy):
             counts["dsbc"] / 1e6,
         )
         self.reset()
+
+    def _freeze_for_termination_only(self):
+        """An optimizer can never update the restored VSA in a retrofit run."""
+        self.requires_grad_(False)
+        self.model.vlm_termination_bottleneck.requires_grad_(True)
+        self.model.eval()
+        self.model.vlm_termination_bottleneck.train(self.training)
+
+    def _save_pretrained(self, save_directory: Path) -> None:
+        if self.config.termination_base_checkpoint:
+            from .termination_adapter import save_adapter
+            save_adapter(self, save_directory)
+        else:
+            super()._save_pretrained(save_directory)
+
+    def train(self, mode: bool = True):
+        result = super().train(mode)
+        if getattr(self.config, "termination_only_training", False):
+            # Frozen also means deterministic dropout/buffer behavior, not just
+            # excluding VSA weights from the optimizer.
+            self.model.eval()
+            self.model.vlm_termination_bottleneck.train(mode)
+        return result
 
     def _newtask_ft_skips_skill_flow(self) -> bool:
         """NewTask FT drops the skill-flow loss while its whole route is frozen, or on request."""
@@ -2881,14 +2910,30 @@ class SkillExpertPolicy(PreTrainedPolicy):
                 "Stage-1 predictor skill geometry mismatch: " + "; ".join(mismatches)
             )
         predictor_config = copy.deepcopy(self.config)
+        # The predictor owns its backbone independently of the action policy.
+        # In particular, a GR00T VSA can consume a pi0.5-trained skill/UV reader.
+        predictor_config.skillvla_backbone = source_config.get("skillvla_backbone", "pi05")
+        if predictor_config.skillvla_backbone.startswith("groot_"):
+            predictor_config.groot_base_path = source_config["groot_base_path"]
         for field in _PREDICTOR_MODULE_FIELDS:
             value = _predictor_contract_value(source_config, field)
             if value is not None:
                 setattr(predictor_config, field, value)
 
-        predictor = FrozenVLMSkillPredictor(predictor_config).to(
-            dtype=self._torch_dtype()
-        )
+        predictor_dtype = self._torch_dtype()
+        if predictor_config.skillvla_backbone != self.config.skillvla_backbone:
+            # An independently trained backbone keeps its own saved precision.
+            # GR00T's FP32 action policy must not double a BF16 pi0.5
+            # predictor's memory or change its inference precision.
+            predictor_config.dtype = source_config.get("dtype", predictor_config.dtype)
+            predictor_dtype = (
+                torch.bfloat16 if predictor_config.dtype == "bfloat16" else torch.float32
+            )
+        predictor_class = FrozenVLMSkillPredictor
+        if predictor_config.skillvla_backbone.startswith("groot_"):
+            from lerobot.policies.skill_groot.predictor import GrootSkillPredictor
+            predictor_class = GrootSkillPredictor
+        predictor = predictor_class(predictor_config).to(dtype=predictor_dtype)
         loaded = _load_complete_predictor_parameters(predictor, path)
         device = next(self.model.parameters()).device
         predictor.to(device=device)
@@ -3196,6 +3241,10 @@ class SkillExpertPolicy(PreTrainedPolicy):
 
     def get_optim_params(self) -> list[dict]:
         """Return only action-model and DINO groups; auxiliaries are frozen."""
+        if self.config.termination_only_training:
+            self._freeze_for_termination_only()
+            return [{"params": list(self.model.vlm_termination_bottleneck.parameters()),
+                     "group_name": "vlm_termination", "lr_scale": 1.0}]
         joint_predictor = None
         joint_terminator = None
         for name in (
@@ -4957,9 +5006,32 @@ class SkillExpertPolicy(PreTrainedPolicy):
 
     @reuse_training_targets()
     def forward(self, batch: dict, reduction: str = "mean"):
+        if self.config.termination_only_training:
+            return self._termination_only_forward(batch, reduction)
         if self.config.newtask_joint_enabled:
             return self._joint_forward(batch, reduction)
         return self._vsa_forward(batch, reduction)
+
+    def _termination_only_forward(self, batch: dict, reduction: str = "mean"):
+        """Use exactly the deployed Term prefix/objective; no Action Expert pass."""
+        from .vsa_top_crop import prepare_top_crop
+        from .vlm_termination import vlm_termination_loss
+
+        if reduction not in {"mean", "none"}:
+            raise ValueError(f"Unsupported loss reduction: {reduction}")
+        batch, self._vsa_top_crop = prepare_top_crop(batch, self.config, training=self.training)
+        state = pad_vector(batch[OBS_STATE], self.config.max_state_dim)
+        with torch.no_grad():
+            code = self._training_skill_code(batch)
+            goal = self._skill_delta_goal(batch, require_valid=True)
+            memory = self.model._condition_tokens(self._collect_images(batch)).detach()
+        logits = self.model.vlm_termination_from_image_tokens(memory, state, code, goal)
+        self.model._last_vlm_termination_logits = logits
+        self.model._vlm_termination_image_tokens = memory
+        loss, metrics = vlm_termination_loss(self.model, self.config, batch, state)
+        loss = self.config.vlm_termination_loss_weight * loss
+        metrics["vlm_termination/weight"] = self.config.vlm_termination_loss_weight
+        return (loss if reduction == "none" else loss.mean()), metrics
 
     def _vsa_forward(
         self,
@@ -6262,9 +6334,20 @@ class SkillExpertPolicy(PreTrainedPolicy):
             config.architecture_revision = str(
                 raw_config.get("architecture_revision", default_revision)
             )
+        adapter_state = None
+        weights_source = pretrained_name_or_path
+        if raw_config.get("termination_base_checkpoint"):
+            from .termination_adapter import load_adapter
+            weights_source, adapter_state = load_adapter(Path(pretrained_name_or_path), raw_config, config)
+        elif config.termination_base_checkpoint:
+            from .termination_adapter import verify_base
+            base, digest = verify_base(config.termination_base_checkpoint, config.termination_base_sha256)
+            if base.resolve() != Path(pretrained_name_or_path).resolve():
+                raise ValueError("The initial Term retrofit must load its exact fixed VSA.")
+            config.termination_base_sha256 = digest
         policy = cls(config, **kwargs)
         loaded = _load_pretrained_state_dict(
-            pretrained_name_or_path,
+            weights_source,
             kwargs,
             architecture=config.architecture,
             vision_conditioning_mode=getattr(
@@ -6277,6 +6360,11 @@ class SkillExpertPolicy(PreTrainedPolicy):
         )
         if loaded is None:
             raise FileNotFoundError(f"Could not load Stage-1 initialization: {pretrained_name_or_path}")
+        if adapter_state is not None:
+            base_state, is_base_pi05 = loaded
+            if is_base_pi05:
+                raise ValueError("A Term adapter requires a full SkillVLA VSA base.")
+            loaded = ({**base_state, **adapter_state}, False)
 
         state_dict, is_pi05 = loaded
         expert_prefix = "model.gemma_expert."
@@ -6343,6 +6431,12 @@ class SkillExpertPolicy(PreTrainedPolicy):
                     config.newtask_ft_dsbc_enabled
                     and not raw_config.get("newtask_ft_dsbc_enabled", False)
                     and key.startswith("newtask_dsbc_head.")
+                )
+                and not (
+                    config.termination_only_training
+                    and not raw_config.get("vlm_termination_enabled", False)
+                    and not raw_config.get("termination_only_training", False)
+                    and key.startswith("model.vlm_termination_bottleneck.")
                 )
             )
             if disallowed_missing:

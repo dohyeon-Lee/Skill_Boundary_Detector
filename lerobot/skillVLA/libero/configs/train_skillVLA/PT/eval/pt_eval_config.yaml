@@ -1,21 +1,23 @@
-# 모델: crop 없이 full-skill gripper action PT 100k
-# 기존 mode2 Predictor 100k + VSA 내장 종료 신호
+# Forgetting: reproduce the previous 74% model/conditions on all 89 trained tasks.
+# Original VSA FT 5k + Predictor FT 5k + separate Term1 FT 20k; replan 5, th 0.5.
 model_defaults:
   focus_source: predictor
-  pose_source: auto
+  pose_source: predictor
   expert_xyz_source: auto
 models:
-  - label: termbn_detach_gripaction_100k
-    model_dir: bs16_libero_90_full_full_FSQ333_contrastive_2000_pt_grounded_UV_Bspline_denoising_dualbottleneck_pi05vlm_9_9_noproprio_termbn_detach_vlmtermGT_k10_s1_pw2_w1_vlast9_gripaction_base
-    checkpoint: '100000'
-    external_predictor_model: bs16_FSQ333_contrastive_2000_pt_grounded_libero_90_full_full_predictor_uv_fullvlm_mode2_uvclip
-    external_predictor_checkpoint: '100000'
+  - label: Term_Token_1_dinoS_freeze
+    model_dir: bs16_libero_90_full_full_FSQ333_contrastive_2000_pt_grounded_UV_Bspline_denoising_dualbottleneck_pi05vlm_9_9_noproprio_vlast9_base_100k_libero_10_full_1_ft_bs16_frozenexpert_skillbspline_dino_fullloss
+    checkpoint: '005000'
+    external_predictor_model: bs16_FSQ333_contrastive_2000_ft_grounded_libero_90_full_full_libero_10_full_1_predictor_uv_fullvlm_mode2_uvclip_lab
+    external_predictor_checkpoint: '005000'
+    external_terminator_model: bs32_FSQ333_contrastive_2000_ft_grounded_libero_90_full_full_libero_10_full_1_terminator_Term_Token_1_dinoS_freeze_lab
+    external_terminator_checkpoint: '020000'
     skill_source: external
-    advance_mode: own       # 별도 Terminator 없이 VSA 내장 종료 예측 사용
+    advance_mode: external  # 당시 사용한 별도 Term1 FT 20k로 종료 판단
     end_mode: termination
 
 # 결과 저장: eval/outputs/<output_name>
-output_name: pt_nonproprio_termbn_detach_gripaction_100k_Predmode2PT100k_10eps_th05
+output_name: PT_retention_standard_VSAFT5k_PredFT5k_Term1FT20k_trained89tasks_10eps_th05_r5
 resume: true
 
 # 평가 데이터와 초기 상태
@@ -24,7 +26,8 @@ gt_dataset:
   skillvla_root: skillvla
   source: libero_90_full_full
   run: FSQ333_contrastive_2000_pt_grounded
-task_ids: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+# Same task set as the previous full PT evaluation; task 51 is absent from training data.
+task_ids: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89]
 n_episodes: 10
 oracle:
   episode_exact: true
@@ -33,12 +36,12 @@ oracle:
 
 # 실행 병렬도와 재계획 간격
 eval_num_gpus: 1
-eval_max_workers_per_gpu: 6
+eval_max_workers_per_gpu: 3
 eval_batch_size: 1
 max_parallel_tasks: 1
 n_action_steps: 5           # action chunk 중 앞 5스텝 실행 후 재계획
 
-# 스킬 종료: 내장 종료 신호의 임계값
+# 스킬 종료: 별도 Term1의 종료 신호 임계값
 terminator:
   end_mode: termination
   end_threshold: 0.5
@@ -65,7 +68,8 @@ skill_html_train_samples: 5
 logging:
   wandb: {enable: true, project: VLA_stage1_eval}
 slurm:
-  gres: gpu:1
-  cpus: 16
-  memory: 128G
-  time: '3:00:00'
+  cpus: 8
+  memory: 64G
+  time: '12:00:00'
+
+seed: 1000

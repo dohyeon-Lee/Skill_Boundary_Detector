@@ -48,6 +48,15 @@ def prepare_view(source, destination, *, fps=15, mode='joint_velocity'):
     if not marker.is_file():
         raise FileNotFoundError(f'DROID conversion is not complete: {marker}')
     info = json.loads((source / 'meta/info.json').read_text())
+    provenance = info.get('droid', {})
+    joint_action_key = 'source.action.joint_velocity'
+    if provenance.get('commanded_joint_velocity_available') is False:
+        if mode == 'joint_velocity' and provenance.get('derived_joint_velocity_available') is True:
+            joint_action_key = 'derived.action.joint_velocity'
+        else:
+            raise ValueError('This realworld conversion contains absolute joint-position targets '
+                             'and no recorded EEF action targets. Use its explicit DROID joint_velocity '
+                             'conversion; no EEF action is inferred from measured states.')
     if info['fps'] != fps:
         raise ValueError(f'DROID source fps={info["fps"]} differs from configured fps={fps}; no silent resampling')
     identity = hashlib.sha256(b''.join((source / name).read_bytes() for name in
@@ -55,6 +64,8 @@ def prepare_view(source, destination, *, fps=15, mode='joint_velocity'):
     contract = {'version': 1, 'source': str(source), 'source_sha256': identity,
                 'fps': fps, 'action': 'joint_velocity7_gripper_absolute1',
                 'state': 'joint_position7_gripper_state1', 'videos_reencoded': False}
+    if joint_action_key.startswith('derived.'):
+        contract['action_provenance'] = provenance['action_contract']
     dimension = 8
     if mode == 'delta_pose':
         contract.update(action='absolute_eef_pose6_gripper_absolute1', state='eef_pose6_gripper_state1')
@@ -100,7 +111,7 @@ def prepare_view(source, destination, *, fps=15, mode='joint_velocity'):
                     raise ValueError(f'Invalid DROID column {key}: {path}')
                 return value
             if mode == 'joint_velocity':
-                action = np.c_[array('source.action.joint_velocity', 7), array('source.action.gripper_position', 1)]
+                action = np.c_[array(joint_action_key, 7), array('source.action.gripper_position', 1)]
                 state = np.c_[array('observation.states.joint_state', 7), array('observation.states.gripper_state', 1)]
             else:
                 target = array('source.action.cartesian_position', 6)
@@ -121,7 +132,7 @@ def prepare_view(source, destination, *, fps=15, mode='joint_velocity'):
             raise ValueError('DROID view frame count differs from source metadata')
         stats = json.loads((source / 'meta/stats.json').read_text())
         if mode == 'joint_velocity':
-            stats['action'] = _joined_stats(stats, 'source.action.joint_velocity', 'source.action.gripper_position')
+            stats['action'] = _joined_stats(stats, joint_action_key, 'source.action.gripper_position')
             stats['observation.state'] = _joined_stats(stats, 'observation.states.joint_state', 'observation.states.gripper_state')
             action_names = [f'joint_velocity_{i}' for i in range(7)]
             state_names = [f'joint_position_{i}' for i in range(7)]

@@ -1,21 +1,34 @@
 skillvla_backbone: pi05  # pi05 | groot_integrate | groot_seperate
 # GR00T FT auto-selects the matching PT component/run (100k) from the PT YAML.
 # Optional warm_start.backend_sources.<backend> can override its vsa_checkpoint/predictor_checkpoint.
+
+# GR00T 선택 시 component의 pi0.5 optimizer/schedule 대신 일반 N1.7 FT 설정 사용.
+groot_training:
+  use_bf16: true  # native VLM/Expert BF16 연산, 추가 SkillVLA 모듈 FP32 연산
+  # crop/UV·bottleneck·native 구조는 선택한 PT checkpoint의 저장 설정을 상속.
+  # 새 구조의 freeze_expert=true는 vlln + VL self-attention 4층을 학습함.
+  optimizer:
+    base_lr: 1.6e-5
+    betas: [0.9, 0.999]
+    eps: 1.0e-8
+    weight_decay: 1.0e-5
+    grad_clip_norm: 1.0
+  schedule: {lr_mode: warmup_constant, warmup_steps: 500}
 run:
   # Optional suffix shared by FT VSA/Predictor.
-  common_suffix: pcapt
+  common_suffix: ""
 
 dataset:
   skillvla_root: skillvla
-  source: libero_10_full_full
+  source: libero_10_full_5
   # build의 skillvla_data_mode에 맞춰 ft / ft_own을 선택. PCA: pt -> _pcapt.
-  run: FSQ333_contrastive_2000_ft_grounded_pcapt
+  run: FSQ333_contrastive_2000_ft_grounded
   # run: FSQ333_contrastive_2000_ft_own_grounded_pcapt
   relabeled: ""
 
   # 전체 데이터로 빌드한 뒤 FT에 사용할 에피소드만 선택. VSA·Predictor 공통.
   episode_selection: per_task
-  n_episodes: 1  # task별 첫 1개씩, 총 10개. all=전체. episode_ids 지정 시 무시.
+  n_episodes: 5  # task별 첫 5개씩, 총 50개. episode_ids 지정 시 무시.
   episode_ids: []
   # 명시적으로 고를 때: 각 task 안에서 episode ID 순으로 세는 0-based 순번.
   # 바깥 목록은 task_index 오름차순(현재 0~9), 안쪽 []는 해당 task 제외.
@@ -26,9 +39,10 @@ dataset:
 # visualize_sbd.sh 전용. 학습 데이터 선택은 위 dataset 설정을 그대로 따름.
 sbd_preview:
   builds:
-    - {label: "기존 full_1 · ft", source: libero_10_full_1, run: FSQ333_contrastive_2000_ft_grounded}
+    - {label: "full_1 · ft · FT PCA", source: libero_10_full_1, run: FSQ333_contrastive_2000_ft_grounded}
     - {label: "full_full · ft · PT PCA", source: libero_10_full_full, run: FSQ333_contrastive_2000_ft_grounded_pcapt}
     - {label: "full_full · ft_own · PT PCA", source: libero_10_full_full, run: FSQ333_contrastive_2000_ft_own_grounded_pcapt}
+    - {label: "full_1 · ft_own · FT PCA", source: libero_10_full_1, run: FSQ333_contrastive_2000_ft_own_grounded}
 
 # Transition randomization은 각 모델의 warm-start PT 체크포인트에서 상속.
 

@@ -76,6 +76,22 @@ def test_conflicting_history_mask_does_not_borrow_old_counts(tmp_path):
     assert progress["cache_conflict"] and progress["stages"][0]["completed"] == 0
 
 
+def test_segment_count_never_recurses_into_skill_payloads(monkeypatch, tmp_path):
+    row, output, _ = attempt(tmp_path)
+    task = output / 'skills/task112'
+    (task / 'payload').mkdir(parents=True)
+    (task / 'ep00001_task112.done').touch()
+    (task / 'payload/ep00002_task112.done').touch()
+    other = output / 'skills/task113'
+    other.mkdir()
+    (other / 'ep00003_task113.done').touch()
+    def unexpected_scan(*args, **kwargs):
+        raise AssertionError('Desk must not recursively scan skill payloads')
+    monkeypatch.setattr(Path, 'rglob', unexpected_scan)
+    progress = Evaluations(tmp_path).enrich(row)['evaluation_progress']
+    assert progress['stages'][2]['completed'] == 1
+
+
 def test_duplicate_training_event_preserves_frozen_build_reference(tmp_path):
     row, _, launch = attempt(tmp_path)
     events = tmp_path / ".cache/training_events"

@@ -104,3 +104,5 @@ train_exclude_nodes:
   # 2026-11-25: bare cuInit(0) fails with CUDA_ERROR_UNKNOWN(999); node06 control passes.
   - node22
   - node23
+  # 2026-11-28: nine rollout workers failed CUDA initialization on node21.
+  - node21

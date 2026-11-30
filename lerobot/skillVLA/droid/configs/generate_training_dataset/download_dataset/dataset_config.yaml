@@ -1,9 +1,17 @@
-# Local raw DROID -> LeRobot v3. No download or source-file modification.
+# Local raw DROID -> LeRobot v3; registered realworld sources can download from HF.
 # ./prepare_dataset.sh --dry-run    inspect selection without creating a dataset
 # ./prepare_dataset.sh              convert / resume this exact request on CPU
 # ./prepare_dataset.sh --75000 --16   existing allocation, 16 CPU workers
 # ./prepare_dataset.sh --75000 --64   use up to all 64 CPUs of that allocation
 # Add --dry-run to inspect the allocation/selection without enqueueing work.
+# Coffee HF source: ./prepare_dataset.sh --dataset coffee_making --download --dry-run
+# Download + convert: ./prepare_dataset.sh --dataset coffee_making --download
+# Yonsei direct HF download + CPU conversion + verified return of converted data:
+# ./prepare_dataset.sh --download --yonsei
+# ./prepare_dataset.sh --download --yonsei --workers 16
+# Inspect without SSH/submission: ./prepare_dataset.sh --download --yonsei-plan
+# Existing allocation: ./prepare_dataset.sh --JOB_ID --16 --dataset coffee_making --download
+# Coffee retains original joint targets and supports a derived DROID command.
 # Paths + output name inherit the selected droid_dataset in global_config.yaml.
 # Explicit local raw_root/calibration_root/output_name still override defaults.
 max_episodes: all            # all or a positive number, after calibration filtering
@@ -12,6 +20,7 @@ success_only: true
 missing_calibration: skip    # skip (record every exclusion) | error
 
 cameras: [exterior_1, wrist, exterior_2]  # two external views (not fixed top views) + wrist; left stereo RGB
+# Realworld sources use only their registered cameras (coffee: exterior_1 + wrist).
 image_size: [256, 256]       # [height,width]; no crop/flip; K adjusted for resize AND padding
 image_transform: letterbox  # preserve aspect ratio + centred black padding; legacy: stretch
 fps: 15                     # DROID control rate, not the raw MP4's 60fps header
@@ -27,6 +36,11 @@ recording_timestamps_root: .cache/droid_recording_timestamps  # 검증된 SVO �
 # All four source action types and measured EEF XYZ/Euler/rotation-vector poses
 # are preserved regardless of this choice. Joint modes use joint+gripper state.
 action_mode: cartesian_velocity
+# Only registered realworld sources: joint_velocity | joint_position.
+# joint_velocity = (recorded target - same-frame measured joint angle) / 0.2,
+# matching DROID's normalized controller command, not rad/s. Gripper stays absolute.
+# Original action/state/EEF/calibration are retained in either mode.
+realworld_action_mode: joint_velocity
 external_extrinsics: calibrated  # calibrated (GT/Pred provenance retained) | recorded
 
 workers: 4                  # independent CPU episodes; --JOB_ID --WORKERS overrides this

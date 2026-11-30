@@ -71,3 +71,37 @@ def test_selective_checkpointing_uses_actual_native_layer_numbers():
     vlm.configure_checkpointing(llm=[2], vision=1)
     assert [x.gradient_checkpointing for x in vlm.language_model.layers] == [False, True]
     assert [x.gradient_checkpointing for x in vlm.vision_tower.blocks] == [False, True]
+
+
+def test_aligned_taps_only_final_layer_after_native_rmsnorm():
+    vlm = backbone().eval()
+    vlm.native_final_norm = True
+    vlm.native_image_size = True
+    raw = []
+    handles = [layer.register_forward_hook(
+        lambda _module, _args, output: raw.append(output[0] if isinstance(output, tuple) else output))
+        for layer in vlm.language_model.layers]
+    layers, *_ = vlm.encode([torch.rand(1, 3, 32, 32)] * 2, ["10"])
+    for handle in handles:
+        handle.remove()
+    torch.testing.assert_close(layers[0], raw[0], rtol=0, atol=0)
+    torch.testing.assert_close(layers[-1], vlm.language_model.norm(raw[-1]), rtol=0, atol=0)
+    assert not torch.allclose(layers[-1], raw[-1])
+
+
+def test_detached_termination_can_read_native_causal_condition_tokens():
+    from lerobot.policies.skill_groot.model import DetachedTermination
+    torch.manual_seed(9)
+    vlm = backbone().eval()
+    reader = DetachedTermination(2, 32).eval()
+    images = [torch.rand(1, 3, 32, 32), torch.rand(1, 3, 32, 32)]
+    layers, valid, *_ = vlm.encode(images, ["10"])
+    changed, other_valid, *_ = vlm.encode(images, ["11"])
+    original = reader(layers, valid)
+    conditioned = reader(changed, other_valid)
+    # Native causal image tokens do not see the later skill/UV text. The
+    # termination reader must nevertheless retain access to that text.
+    assert (original - conditioned).abs().max() > 1e-7
+    (original.square().mean() + conditioned.square().mean()).backward()
+    assert all(p.grad is None for p in vlm.parameters())
+    assert reader.head[-1].weight.grad.abs().sum() > 0

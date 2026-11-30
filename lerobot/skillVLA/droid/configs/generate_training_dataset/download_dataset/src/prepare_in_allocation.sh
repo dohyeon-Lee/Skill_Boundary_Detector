@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
+# SkillVLA remote dispatch
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then source "$(dirname "${BASH_SOURCE[0]}")/../../../../../remote.sh"; fi
 # Called only by the original allocation's shared worker, not an extra srun.
 set -euo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_ROOT="$(git -C "${SCRIPT_DIR}" rev-parse --show-toplevel)"
+PROJECT_ROOT="$(cd "${SCRIPT_DIR}/../../../../../../.." && pwd)"
 PYTHON="${PROJECT_ROOT}/.venv/bin/python"
 EXPECTED_JOB="${1:?Missing original job ID}"
 FROZEN_CONFIG="${2:?Missing frozen configuration}"
@@ -21,7 +23,11 @@ export PYTHONPATH="${PROJECT_ROOT}/lerobot/src${PYTHONPATH:+:${PYTHONPATH}}"
 # Restrict only this conversion child. Other jobs and their affinities are untouched.
 exec "${PYTHON}" - "${SCRIPT_DIR}/prepare_dataset.py" "${FROZEN_CONFIG}" "${CPU_BUDGET}" "$@" <<'PY'
 import os, sys
+from pathlib import Path
+import yaml
 script, config, budget, *extra = sys.argv[1:]
+if (yaml.safe_load(Path(config).read_text()) or {}).get('source_format') == 'realworld_lerobot':
+    script = str(Path(script).with_name('prepare_realworld.py'))
 budget = int(budget)
 allowed = sorted(os.sched_getaffinity(0))
 if budget < 1 or budget > len(allowed):

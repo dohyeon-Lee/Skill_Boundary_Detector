@@ -60,16 +60,23 @@ def query(host, base, ids):
 
 
 def destination(root, receipt, manifest):
-    relative = Path(manifest['evaluation']['output'])
+    spec = manifest.get('evaluation') or manifest['preparation']
+    relative = Path(spec['output'])
     if relative.is_absolute() or '..' in relative.parts or relative.name in {'outputs', ''}:
         raise ValueError('Invalid result destination')
     parent = root / relative.parent
-    parent.resolve().relative_to(root.resolve())
-    name = relative.name if relative.name.endswith('_yonsei') else relative.name + '_yonsei'
+    if manifest.get('preparation'):
+        if relative.parts[0] != 'dataset_DROID' or len(relative.parts) < 2:
+            raise ValueError('Invalid converted dataset destination')
+        parent.resolve().relative_to((root / 'dataset_DROID').resolve())
+    else:
+        parent.resolve().relative_to(root.resolve())
+    name = relative.name if manifest.get('preparation') or relative.name.endswith('_yonsei') else relative.name + '_yonsei'
     target = parent / name
     # Keep existing local results, including other Yonsei attempts of the same run.
     owner = load(target / 'yonsei_origin.json', {})
-    if target.exists() and owner.get('launch_id') != receipt.name:
+    local_partial = bool(manifest.get('preparation')) and target.with_name('.' + target.name + '.building').exists()
+    if local_partial or (target.exists() and owner.get('launch_id') != receipt.name):
         name = relative.name.removesuffix('_yonsei') + '_' + receipt.name + '_yonsei'
         target = parent / name
     return target
@@ -90,7 +97,8 @@ def repair_paths(folder, old, new):
 
 def collect(root, receipt, manifest):
     """Resume an interrupted transfer; publish only after an rsync checksum check."""
-    relative = Path(manifest['evaluation']['output'])
+    spec = manifest.get('evaluation') or manifest['preparation']
+    relative = Path(spec['output'])
     target = destination(root, receipt, manifest)
     if load(target / 'yonsei_origin.json', {}).get('launch_id') == receipt.name:
         return str(target)  # Recover a daemon restart immediately after publication.
@@ -98,7 +106,7 @@ def collect(root, receipt, manifest):
     parent.mkdir(parents=True, exist_ok=True)
     stage = parent / ('.yonsei-' + receipt.name + '.partial')
     stage.mkdir(exist_ok=True)
-    storage = manifest['evaluation'].get('storage_project', manifest['project'])
+    storage = spec.get('storage_project', manifest['project'])
     remote = str(Path(storage) / relative)
     if not remote.startswith(storage.rstrip('/') + '/'):
         raise ValueError('Invalid remote result path')
@@ -114,9 +122,23 @@ def collect(root, receipt, manifest):
                                   capture_output=True, text=True, check=True, timeout=24 * 3600)
     if verified.stdout.strip():
         raise RuntimeError('Remote results changed during transfer; retrying next poll')
-    repair_paths(stage, remote, target)
-    if storage != manifest['project']:
-        repair_paths(stage, str(Path(manifest['project']) / relative), target)
+    if manifest.get('preparation'):
+        marker = load(stage / 'conversion_manifest.json', {})
+        if marker.get('format') != 'skillvla_realworld/v1' or not marker.get('request_sha256'):
+            raise ValueError('Remote conversion has no verified completion manifest')
+        verifier = root / 'lerobot/skillVLA/droid/configs/generate_training_dataset/download_dataset/src/prepare_realworld.py'
+        # Keep original provenance paths/fingerprints unchanged; only validate
+        # the converted tree. Raw HF data is not collected.
+        environment = {**os.environ, 'PYTHONPATH': str(root / 'lerobot/src'),
+                       'CUDA_VISIBLE_DEVICES': '', 'OMP_NUM_THREADS': '1',
+                       'OPENBLAS_NUM_THREADS': '1', 'MKL_NUM_THREADS': '1'}
+        with (receipt / 'collection.log').open('ab', buffering=0) as log:
+            subprocess.run([sys.executable, str(verifier), '--verify-path', str(stage)],
+                           env=environment, stdout=log, stderr=log, check=True, timeout=24 * 3600)
+    else:
+        repair_paths(stage, remote, target)
+        if storage != manifest['project']:
+            repair_paths(stage, str(Path(manifest['project']) / relative), target)
     atomic(stage / 'yonsei_origin.json', {'launch_id': receipt.name, 'host': manifest['host'],
            'remote_output': remote, 'collected_at': time.time(), 'verified': 'rsync-checksum'})
     # No replacement of an existing result folder. A completed receipt is immutable.
@@ -184,10 +206,11 @@ class Worker:
                 'created_at': manifest.get('created_at') or path.stat().st_mtime,
                 'host': manifest['host'], 'evaluation': manifest.get('evaluation'),
                 'training': manifest.get('training'),
+                'preparation': manifest.get('preparation'),
                 'collection': collection, **cached}
             if collection.get('state') == 'COLLECTED' or (cached.get('state') in {'FAILED', 'CANCELLED'} and not manifest.get('training')):
                 continue
-            if cached.get('state') == 'COMPLETED' and not (manifest.get('evaluation') or manifest.get('training')):
+            if cached.get('state') == 'COMPLETED' and not (manifest.get('evaluation') or manifest.get('training') or manifest.get('preparation')):
                 continue
             if manifest.get('dry_run'):
                 rows[identifier]['state'] = 'DRY_RUN'
@@ -215,7 +238,7 @@ class Worker:
                                         args=(receipt, manifests[identifier], row['checkpoints']), daemon=True)
                                     self.inflight[key] = thread
                                     thread.start()
-                    if row['state'] == 'COMPLETED' and manifests[identifier].get('evaluation'):
+                    if row['state'] == 'COMPLETED' and (manifests[identifier].get('evaluation') or manifests[identifier].get('preparation')):
                         if (collection.get('state') != 'COLLECTED' and
                                 collection.get('retry_after', 0) <= time.time()):
                             with self.lock:

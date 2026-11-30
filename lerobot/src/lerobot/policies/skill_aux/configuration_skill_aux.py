@@ -25,6 +25,7 @@ class SkillAuxConfig(PreTrainedConfig):
     model_type: str = "skill_aux"
     skillvla_backbone: str = "pi05"
     groot_base_path: str = ""
+    groot_optimizer_grouping: str = "legacy"
     dtype: str = "bfloat16"
 
     max_state_dim: int = 32
@@ -240,6 +241,8 @@ class SkillAuxConfig(PreTrainedConfig):
         return migrate_predictor_config(config)
 
     def __post_init__(self) -> None:
+        if self.groot_optimizer_grouping not in {"legacy", "native_n17"}:
+            raise ValueError("groot_optimizer_grouping must be legacy|native_n17")
         if self.bimanual_spatial_auxiliary:
             expected = ["observation.images.top", "observation.images.left_wrist", "observation.images.right_wrist"]
             if self.skill_image_keys != expected or self.max_state_dim != 14 or self.max_action_dim != 14:

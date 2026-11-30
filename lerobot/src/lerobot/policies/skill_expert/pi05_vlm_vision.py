@@ -238,7 +238,15 @@ class Pi05VLMVisionMixin:
     def _termination_latent_step(self, index, latent, hidden, valid):
         branch = self.vlm_termination_bottleneck
         # Recompute only the private reader, separately from the VLM checkpoint.
-        if self._checkpoint_layer("vlm", index, len(branch.readers)):
+        checkpoint = self._checkpoint_layer("vlm", index, len(branch.readers))
+        if self.config.termination_only_training and branch.training and torch.is_grad_enabled():
+            # A retrofit holds the shared trunk in eval mode. Its private
+            # reader still honors the submitted activation-memory setting.
+            from lerobot.utils.gradient_checkpointing import checkpoint_indices
+            selection = self.config.vlm_checkpointing
+            checkpoint = (self._gradient_checkpointing if selection is None else
+                          index in checkpoint_indices(selection, len(branch.readers)))
+        if checkpoint:
             return torch.utils.checkpoint.checkpoint(
                 branch.step, index, latent, hidden.detach(), valid,
                 use_reentrant=False, preserve_rng_state=True,

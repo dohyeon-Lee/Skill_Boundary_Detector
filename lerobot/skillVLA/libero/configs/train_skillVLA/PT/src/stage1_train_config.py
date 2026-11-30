@@ -921,7 +921,7 @@ def build_settings(config: dict) -> dict:
         raise ValueError("Layerwise bottleneck connections require the full dual-bottleneck 9+9 architecture.")
     if not isinstance(vlm_term, dict):
         raise ValueError("vlm_termination must be a mapping.")
-    unknown_vlm_term = set(vlm_term) - {"enabled", "loss_weight", "target_sigma", "positive_weight", "post_end_steps"}
+    unknown_vlm_term = set(vlm_term) - {"enabled", "loss_weight", "target_sigma", "positive_weight", "post_end_steps", "proprio_conditioning"}
     if unknown_vlm_term:
         raise ValueError(f"Unknown vlm_termination fields: {sorted(unknown_vlm_term)}")
     vlm_termination_enabled = as_bool(vlm_term.get("enabled", False))
@@ -933,6 +933,12 @@ def build_settings(config: dict) -> dict:
     vlm_termination_target_sigma = float(vlm_term.get("target_sigma", 1.0))
     vlm_termination_positive_weight = float(vlm_term.get("positive_weight", 2.0))
     vlm_termination_post_end_steps = int(vlm_term.get("post_end_steps", 10))
+    vlm_termination_proprio_conditioning = str(vlm_term.get("proprio_conditioning", "none")).lower()
+    if vlm_termination_proprio_conditioning not in {"none", "adaln"}:
+        raise ValueError("vlm_termination.proprio_conditioning must be none|adaln")
+    if vlm_termination_proprio_conditioning != "none" and (
+            not vlm_termination_enabled or not str(config.get("skillvla_backbone", "pi05")).startswith("groot_")):
+        raise ValueError("Termination proprio AdaLN requires GR00T with termination enabled")
     if vlm_termination_enabled and (architecture_label not in DUAL_BOTTLENECK_NAMES or architecture_label.endswith("_wovis")):
         raise ValueError("vlm_termination requires a dual bottleneck without skill-start proprio.")
     if any(not math.isfinite(x) or x < 0 for x in (
@@ -1782,6 +1788,8 @@ def build_settings(config: dict) -> dict:
         term_tag = (f"_vlmtermGT_k{vlm_termination_post_end_steps}_s{vlm_termination_target_sigma:g}"
                     f"_pw{vlm_termination_positive_weight:g}_w{vlm_termination_loss_weight:g}")
         run_name += term_tag.replace(".", "p")
+        if vlm_termination_proprio_conditioning != "none":
+            run_name += "_termproprio_" + vlm_termination_proprio_conditioning
     if cond_attention_backend != "eager":
         run_name = f"{run_name}_{cond_attention_backend}"
     if (is_arch2 or is_layerwise) and visual_bridge_last_n_layers != 1:
@@ -2012,6 +2020,7 @@ def build_settings(config: dict) -> dict:
         "vlm_termination_target_sigma": vlm_termination_target_sigma,
         "vlm_termination_positive_weight": vlm_termination_positive_weight,
         "vlm_termination_post_end_steps": vlm_termination_post_end_steps,
+        "vlm_termination_proprio_conditioning": vlm_termination_proprio_conditioning,
         "cumulative_xyz_loss_enabled": cumulative_xyz_loss_enabled,
         "cumulative_xyz_loss_weight": cumulative_xyz_loss_weight,
         "skill_flow_enabled": skill_flow_enabled,

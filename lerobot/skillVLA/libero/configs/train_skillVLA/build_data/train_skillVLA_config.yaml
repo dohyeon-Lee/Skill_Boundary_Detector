@@ -4,21 +4,23 @@
 # Source
 # Keep corrected PT/FT builds and their _work caches separate from old data.
 skillvla_dataset_root: skillvla
-source_dataset: libero_10_full_full
+source_dataset: libero_10_full_5
 
-# 이 한 항목만 바꿔 두 빌드를 각각 실행. YAML을 따로 복제할 필요 없음.
+# 이 항목과 아래 PCA를 조합해 빌드. YAML을 따로 복제할 필요 없음.
 # ft: PT에서 계산한 SBD 평균 임계값 사용.
-# ft_own: libero_10_full_full 전체의 SBD 평균 임계값 계산.
+# ft_own: 선택한 FT 데이터 전체의 SBD 평균 임계값 계산.
 skillvla_data_mode: ft  # ft | ft_own (그 외: pt | ft_epi)
 
 # PCA 선택은 평균 임계값 선택(skillvla_data_mode)과 독립적.
 # ft: 대상 데이터에서 계산(기존 방식). pt: 같은 FSQ의 PT 빌드 PCA 재사용.
 # pt 선택 시 결과와 중간 캐시에 _pcapt 자동 추가. PT 자체를 빌드할 때는 ft 사용.
-PCA: pt  # pt | ft
+PCA: ft  # pt | ft
 
-# 출력 이름 (두 모드 모두 같은 PT PCA 사용, 결과/중간 캐시 분리):
-# ft     -> FSQ333_contrastive_2000_ft_grounded_pcapt
-# ft_own -> FSQ333_contrastive_2000_ft_own_grounded_pcapt
+# 출력 이름 (PCA: pt일 때만 _pcapt 추가, 결과/중간 캐시 분리):
+# ft     + PT PCA -> FSQ333_contrastive_2000_ft_grounded_pcapt
+# ft_own + PT PCA -> FSQ333_contrastive_2000_ft_own_grounded_pcapt
+# ft_own + FT PCA -> FSQ333_contrastive_2000_ft_own_grounded
+# 현재: ft + FT PCA -> FSQ333_contrastive_2000_ft_grounded (기존 full_1 표준과 동일)
 
 skillset_tasks_per_job: 5
 skillset_array_throttle: 0        # 0 = unlimited

@@ -1472,6 +1472,9 @@ class SkillAuxPolicy(PreTrainedPolicy):
         return torch.stack(objectives).sum(), metrics
 
     def get_optim_params(self) -> list[dict]:
+        if self.config.skillvla_backbone.startswith("groot_") and self.config.groot_optimizer_grouping == "native_n17":
+            from lerobot.policies.skill_groot.optimizer import native_parameter_groups
+            return native_parameter_groups(self)
         groups: list[dict] = []
         terminator = self.model.fsq_term_train
         if terminator is not None:

@@ -1218,6 +1218,10 @@
     }
   ],
   "pca_scope": "dataset",
+  "pca_reference": {
+    "path": "/data1/dohyeon/Skill_Boundary_Detector/dataset_filtered/FSQ_dataset/libero_90_full_full/FSQ_inputs/seg_libero_90_full_full_grounded_future_only_obs20_future24_transformer_constLR_small_fresh_ck100000_gaussian_x0hat_globalmean_100p/skillset/action_probe_pca.npz",
+    "sha256": "bdf8f0e961622dde675530e613e80d2a52c5505d7b93a987daaf8bb6867ba6c9"
+  },
   "pca_episode_ids": [
     0,
     1,

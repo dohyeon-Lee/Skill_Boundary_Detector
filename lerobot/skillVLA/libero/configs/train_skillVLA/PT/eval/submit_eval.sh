@@ -89,6 +89,25 @@ STAGE1_EVAL_EXPORTS="$(
 )"
 eval "${STAGE1_EVAL_EXPORTS}"
 
+# GR00T uses a separate environment that may have been installed before the
+# shared SkillVLA dependencies. Check the real worker imports before reserving
+# GPUs or packaging a broken environment into a node-local archive.
+if [ "${EVAL_VENV_NAME:-.venv}" = .venv_groot_lerobot ]; then
+  PYTHONPATH="${LEROBOT_ROOT}/src:${PROJECT_ROOT}/tools/lerobot-libero${PYTHONPATH:+:${PYTHONPATH}}" \
+    HF_HUB_OFFLINE=1 WANDB_MODE=disabled OMP_NUM_THREADS=1 MUJOCO_GL=egl \
+    "${PROJECT_ROOT}/${EVAL_VENV_NAME}/bin/python" - "${SRC_DIR}/run_eval.py" <<'PY'
+import runpy
+import sys
+
+entry = sys.argv[1]
+sys.argv = [entry]
+runpy.run_path(entry, run_name="stage1_eval_runtime_check")
+from lerobot.policies.skill_groot.native import native_modules
+native_modules()
+print("Stage-1 GR00T evaluation runtime imports OK", flush=True)
+PY
+fi
+
 source "${CONFIG_LIB}/src/submit_job.sh"
 EVAL_SLURM_SUBMIT_MODE="$(submit_job_slurm_mode)"
 case "${EVAL_SLURM_SUBMIT_MODE}" in
@@ -122,7 +141,7 @@ fi
 EVAL_VENV_ARCHIVE=""
 if [ "${EVAL_NODE_LOCAL_VENV:-1}" = "1" ]; then
   if ! EVAL_VENV_ARCHIVE="$(prepare_node_local_venv_archive \
-    "${PROJECT_ROOT}" "Stage-1 eval venv")"; then
+    "${PROJECT_ROOT}" "Stage-1 eval venv" "${PROJECT_ROOT}/${EVAL_VENV_NAME:-.venv}")"; then
     EVAL_VENV_ARCHIVE=""
     echo "Stage-1 eval: venv archive unavailable; using shared venv." >&2
   fi

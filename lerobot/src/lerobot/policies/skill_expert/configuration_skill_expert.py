@@ -386,6 +386,30 @@ class SkillExpertConfig(PreTrainedConfig):
     model_type: str = "skill_expert"
     skillvla_backbone: str = "pi05"
     groot_base_path: str = ""
+    groot_optimizer_grouping: str = "legacy"  # old checkpoints keep their optimizer layout
+    # Native N1.7 mixed precision: FP32 parameters, BF16 autocast for compute.
+    # Default False preserves the precision of historical SkillVLA checkpoints.
+    groot_use_bf16: bool = False
+    # Saved contract, not a YAML tuning option. Old GR00T checkpoints omitted
+    # full-skill slot positions; preserve that behavior when loading them.
+    groot_fullskill_position_encoding: str = "native_v1"
+    # Internal checkpoint contract: normalized VLM memories, cropped wrist
+    # targets and 256-bin UV text. Not a recipe tuning option.
+    groot_vsa_adapter_revision: str = "memorynorm_crop_uv256_v2"
+    # Checkpoint-owned contract for the custom SkillVLA banks/readout.
+    # Old runs used hardcoded 8-head banks and SiLU before the plan output.
+    groot_bottleneck_readout_revision: str = "pi05_v1"
+    # Keep pretrained cross-attention for existing checkpoints. The gated
+    # experiment replaces only native cross slots, with independent 97/3 reads.
+    groot_bottleneck_bridge: str = "native"  # native | gated
+    groot_bridge_heads: int = 8
+    groot_bridge_gate_init: float = 0.01
+    # Optional extra UV-only modulation of early action/fullskill FFN inputs.
+    # Historical checkpoints and baseline runs keep native attention-only UV.
+    groot_uv_conditioning: str = "attention"
+    # Missing metadata migrates to legacy; never silently change saved weights.
+    groot_training_revision: str = "pi05_aligned_v1"
+    groot_native_settings: dict = field(default_factory=dict)
     dtype: str = "float32"
 
     architecture: str = COND_GEMMA_ARCHITECTURE
@@ -582,6 +606,14 @@ class SkillExpertConfig(PreTrainedConfig):
     vlm_termination_target_sigma: float = 1.0
     vlm_termination_positive_weight: float = 2.0
     vlm_termination_post_end_steps: int = 10
+    vlm_termination_proprio_conditioning: str = "none"
+    # Retrofit a private Term branch onto an exact frozen legacy VSA. Kept in
+    # saved config so ordinary evaluation reconstructs the added branch too.
+    termination_only_training: bool = False
+    # Compact Term checkpoints reference the one immutable legacy VSA instead
+    # of serializing its frozen tensors again. Relative to the project root.
+    termination_base_checkpoint: str = ""
+    termination_base_sha256: str = ""
     dual_bottleneck_layerwise: bool = False
     # Auxiliary full-skill flow shares L1..9 (middle) or L1..18 (final).
     # The action route, 9+9 conditions and two bottleneck bridges stay fixed.
@@ -814,9 +846,36 @@ class SkillExpertConfig(PreTrainedConfig):
 
     @classmethod
     def _migrate_legacy_config(cls, config: dict) -> dict:
-        return migrate_predictor_config(config)
+        config = migrate_predictor_config(config)
+        if config.get("skillvla_backbone", "pi05").startswith("groot_"):
+            config.setdefault("groot_training_revision", "legacy_v0")
+            config.setdefault("groot_fullskill_position_encoding", "legacy_none")
+            config.setdefault("groot_vsa_adapter_revision", "legacy_v0")
+            config.setdefault("groot_bottleneck_readout_revision", "legacy_v0")
+        return config
 
     def __post_init__(self) -> None:
+        if self.groot_optimizer_grouping not in {"legacy", "native_n17"}:
+            raise ValueError("groot_optimizer_grouping must be legacy|native_n17")
+        if self.groot_fullskill_position_encoding not in {"native_v1", "legacy_none"}:
+            raise ValueError("groot_fullskill_position_encoding must be native_v1|legacy_none")
+        if self.groot_vsa_adapter_revision not in {"memorynorm_crop_uv256_v2", "memorynorm_crop_v1", "legacy_v0"}:
+            raise ValueError("groot_vsa_adapter_revision must be memorynorm_crop_uv256_v2|memorynorm_crop_v1|legacy_v0")
+        if self.groot_bottleneck_readout_revision not in {"pi05_v1", "legacy_v0"}:
+            raise ValueError("groot_bottleneck_readout_revision must be pi05_v1|legacy_v0")
+        if self.groot_bottleneck_bridge not in {"native", "gated"}:
+            raise ValueError("groot_bottleneck_bridge must be native|gated")
+        if self.groot_bridge_heads < 1 or not math.isfinite(self.groot_bridge_gate_init):
+            raise ValueError("GR00T bridge requires positive heads and a finite gate initializer")
+        if self.groot_bottleneck_bridge == "gated" and not self.skillvla_backbone.startswith("groot_"):
+            raise ValueError("The gated 97/3 bridge requires a GR00T backbone")
+        if self.groot_uv_conditioning not in {"attention", "attention_ffn"}:
+            raise ValueError("groot_uv_conditioning must be attention|attention_ffn")
+        if self.groot_training_revision not in {"pi05_aligned_v1", "legacy_v0"}:
+            raise ValueError("Unknown GR00T training revision")
+        if self.skillvla_backbone.startswith("groot_") and self.groot_training_revision == "pi05_aligned_v1":
+            if self.vsa_top_crop_enabled:
+                raise ValueError("GR00T uses checkpoint-native image cropping; disable the extra pi0.5 Top zoom")
         renamed = migrate_predictor_config({
             "skill_predictor_mode": self.skill_predictor_mode,
             "skill_predictor_mode_schema": self.skill_predictor_mode_schema,
@@ -2496,7 +2555,20 @@ class SkillExpertConfig(PreTrainedConfig):
                 raise ValueError("Historical own terminator requires fsq_path.")
         if self.uses_detached_termination_bottleneck:
             self.vlm_termination_enabled = True
+        if self.termination_only_training:
+            if self.skillvla_backbone != "pi05" or not self.uses_dual_bottleneck or not self.dual_omits_current_expert_proprio:
+                raise ValueError("Termination-only retrofit requires a pi05 nonproprio dual-bottleneck VSA.")
+            if self.newtask_joint_enabled or self.newtask_ft_dsbc_enabled or self.train_terminator:
+                raise ValueError("Termination-only retrofit cannot train external/joint auxiliaries.")
+            if self.vlm_termination_loss_weight <= 0:
+                raise ValueError("Termination-only retrofit requires a positive termination loss weight.")
+        if self.termination_base_checkpoint and not self.termination_only_training:
+            raise ValueError("A compact termination base requires termination_only_training=true.")
         if self.vlm_termination_enabled:
+            if self.vlm_termination_proprio_conditioning not in {"none", "adaln"}:
+                raise ValueError("vlm_termination_proprio_conditioning must be none|adaln")
+            if self.vlm_termination_proprio_conditioning != "none" and not self.skillvla_backbone.startswith("groot_"):
+                raise ValueError("Private termination proprio AdaLN is only supported for GR00T")
             if not self.uses_dual_bottleneck or self.dual_uses_start_proprio:
                 raise ValueError("VLM termination requires a dual bottleneck without skill-start proprio.")
             if self.newtask_joint_enabled:
@@ -2564,7 +2636,7 @@ class SkillExpertConfig(PreTrainedConfig):
 
     @property
     def uses_detached_termination_bottleneck(self) -> bool:
-        return self.architecture_label == DUAL_BOTTLENECK_TERM_DETACH_LABEL
+        return self.termination_only_training or self.architecture_label == DUAL_BOTTLENECK_TERM_DETACH_LABEL
 
     @property
     def dual_uses_start_proprio(self) -> bool:

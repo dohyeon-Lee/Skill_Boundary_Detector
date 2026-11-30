@@ -68,11 +68,17 @@ def progress(reader, row):
         updated = max(updated, modified)
         return True
 
-    def count(folder, pattern, recursive=False):
+    def count(folder, pattern, task_markers=False):
         ids = set()
         if not compatible or not manifest_path.is_file():
             return ids
-        for path in (folder.rglob("*") if recursive else folder.glob("*")):
+        # Build markers live directly under skills/taskNN. Recursing through
+        # every skill payload forces an NFS stat per file and can block Desk
+        # polling for minutes on large DROID builds.
+        paths = (path for task in sorted(task_ids)
+                 for path in (folder / f"task{task:02d}").glob("ep*_task*.done")) \
+            if task_markers else folder.glob("*")
+        for path in paths:
             match = re.fullmatch(pattern, path.name)
             if not match or not eligible(path):
                 continue
@@ -86,7 +92,7 @@ def progress(reader, row):
 
     curves = count(root / "curves", r"ep(\d+)\.npz")
     skipped = count(root / "curves", r"ep(\d+)\.too_short\.json")
-    segments = count(root / "skills", r"ep(\d+)_task(\d+)\.done", recursive=True)
+    segments = count(root / "skills", r"ep(\d+)_task(\d+)\.done", task_markers=True)
     curves_done = min(total, len(curves | skipped))
     segments_done = min(total, len(segments))
     threshold_done = False

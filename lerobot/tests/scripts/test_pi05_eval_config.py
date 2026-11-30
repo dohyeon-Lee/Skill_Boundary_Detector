@@ -43,12 +43,27 @@ def _config(tmp_path: Path, **overrides) -> dict:
 def test_single_panel_resolves_last_checkpoint_and_default_name(tmp_path: Path) -> None:
     _checkpoint(tmp_path, "pi05_PT", "run_a", "010000")
     newest = _checkpoint(tmp_path, "pi05_PT", "run_a", "020000", proprio_grounding="episode_start_xyz")
-    settings = MODULE.build_settings(_config(tmp_path))
+    settings = MODULE.build_settings(_config(tmp_path, srun_gpu_reserve_gib=0.3))
     (panel,) = json.loads(settings["models_json"])
     assert panel["policy_path"] == str(newest) and panel["checkpoint"] == "020000"
     assert panel["proprio_grounding"] == "episode_start_xyz"
     assert settings["eval_out_dir"].name == "run_a_020000_libero_10_offset25"
     assert settings["task_ids"] == "[0,1,2]" and settings["eval_expected_tasks"] == 3
+
+
+def test_yonsei_profile_metadata_preserves_the_pi05_evaluation_recipe(tmp_path: Path) -> None:
+    _checkpoint(tmp_path, "pi05_PT", "run_a", "100000")
+    settings = MODULE.build_settings(_config(
+        tmp_path,
+        remote_host="user@yonsei", remote_project_root="/scratch/project", train_gres="gpu:1",
+        cpu_partition="cpu", cpu_qos="cpu_qos", cpu_account="lab", cpu_exclude_nodes=[],
+        server_eval_num_gpus=4, server_eval_max_workers_per_gpu=1,
+        server_eval_cpus=8, server_eval_memory="64G", server_eval_time="3:00:00",
+        train_qos="base_qos", eval_num_gpus=10, eval_max_workers_per_gpu=1,
+    ))
+    assert settings["eval_qos"] == "base_qos"
+    assert settings["eval_num_gpus"] == 10 and settings["eval_max_workers_per_gpu"] == 1
+    assert settings["n_action_steps"] == 5
 
 
 @pytest.mark.parametrize("scale", [1.5, 2.0])

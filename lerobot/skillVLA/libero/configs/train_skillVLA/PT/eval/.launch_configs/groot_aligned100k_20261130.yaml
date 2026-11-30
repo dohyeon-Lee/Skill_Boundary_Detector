@@ -1,0 +1,72 @@
+# 모델: 최신 GR00T integrate aligned1 PT 100k (N1.7 optimizer / BF16)
+# 4-head·LayerNorm readout + UV attention/FFN 강화 적용 버전.
+# 기존 LIBERO pi0.5 mode2 Predictor 100k + GR00T VSA 내장 종료 신호
+model_defaults:
+  focus_source: predictor
+  pose_source: auto
+  expert_xyz_source: auto
+models:
+  - label: groot_integrate_heads4_ln_uvffn_aligned1_100k
+    model_dir: bs16_libero_90_full_full_FSQ333_contrastive_2000_pt_grounded_UV_Bspline_denoising_dualbottleneck_groot_integrate_termbn_detach_vlmtermGT_k10_s1_pw2_w1_vlast9_gripaction_base_n17opt_bf16_heads4_ln_uvffn_aligned1
+    checkpoint: '100000'
+    external_predictor_model: bs16_FSQ333_contrastive_2000_pt_grounded_libero_90_full_full_predictor_uv_fullvlm_mode2_uvclip
+    external_predictor_checkpoint: '100000'
+    skill_source: external
+    advance_mode: own       # 별도 Terminator 없이 VSA 내장 종료 예측 사용
+    end_mode: termination
+
+# 결과 저장: eval/outputs/<output_name>
+output_name: pt_groot_integrate_heads4_ln_uvffn_aligned1_gripaction_100k_Predpi05mode2PT100k_10eps_th05_r5
+resume: false
+
+# 평가 데이터와 초기 상태
+target_task: libero_90
+gt_dataset:
+  skillvla_root: skillvla
+  source: libero_90_full_full
+  run: FSQ333_contrastive_2000_pt_grounded
+# 이전 GR00T 50k 평가와 동일한 suite task 10개.
+task_ids: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+n_episodes: 10
+oracle:
+  episode_exact: true
+  repeat_episodes: true
+  broadcast_single_episode: false
+
+# 실행 병렬도와 재계획 간격
+eval_num_gpus: 4
+eval_max_workers_per_gpu: 1
+eval_batch_size: 1
+max_parallel_tasks: 1
+n_action_steps: 5           # action chunk 중 앞 5스텝 실행 후 재계획
+
+# 스킬 종료: 내장 종료 신호의 임계값
+terminator:
+  end_mode: termination
+  end_threshold: 0.5
+  gt_termination_min_fraction: 0.0
+  immediate_replan_on_skill_end: true
+  min_skill_steps: 0
+  reject_same_skill_transition: false
+  max_skill_length: 200
+
+# 영상과 HTML
+video:
+  raw: true
+  record_skill_transitions: true
+  fullskill_overlay: true
+  max_per_task: 5
+  frame_stride: 4
+  fps: 10
+  skill_videos: true
+  grid_columns: 1
+skill_html: true
+skill_html_train_samples: 5
+
+# 로깅과 Slurm 자원 (GPU 종류/partition/qos/node는 global 설정 상속)
+logging:
+  wandb: {enable: true, project: VLA_stage1_eval}
+slurm:
+  cpus: 16
+  memory: 128G
+  time: '3:00:00'

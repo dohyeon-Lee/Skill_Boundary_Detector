@@ -42,6 +42,12 @@ _GLOBAL_KEYS = {
     "train_nodelist", "train_exclude_nodes",
     # Added by src/global_config_loader.py: the selected server and its storage locations.
     "server", "scheduler", "slurm_profile", "slurm_submit_mode", "srun_job_id", "srun_gpu_memory_guard",
+    "srun_gpu_reserve_gib",
+    # Shared server profiles also carry remote dispatch and SkillVLA packing metadata.
+    "remote_host", "remote_project_root", "train_gres",
+    "cpu_partition", "cpu_qos", "cpu_account", "cpu_exclude_nodes",
+    "server_eval_num_gpus", "server_eval_max_workers_per_gpu",
+    "server_eval_cpus", "server_eval_memory", "server_eval_time",
     "storage_volume", "storage_outputs",
     "hf_dataset_repo", "hf_checkpoint_repo", "hf_watch_prune_local",
 }

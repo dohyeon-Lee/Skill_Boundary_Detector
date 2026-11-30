@@ -217,6 +217,64 @@ def test_collection_failure_retries_without_publishing_and_monitor_survives_disc
     assert state['jobs'][0]['connection_error'] == 'connection reset'
 
 
+def test_preparation_collects_only_verified_conversion_and_keeps_raw_remote(tmp_path, monkeypatch):
+    root, base, work, receipt, manifest = fixture(tmp_path)
+    manifest['evaluation'] = None
+    manifest['preparation'] = {'kind':'droid_realworld', 'output':'dataset_DROID/coffee',
+                               'storage_project':str(base), 'raw_root':'dataset_realworld/coffee'}
+    out = base / 'dataset_DROID/coffee'; out.mkdir(parents=True)
+    (out / 'conversion_manifest.json').write_text(json.dumps({'format':'skillvla_realworld/v1',
+        'request_sha256':'original-fingerprint', 'provenance':str(base / 'dataset_realworld/coffee')}))
+    (out / 'video.mp4').write_bytes(b'preserved-video')
+    raw = base / 'dataset_realworld/coffee'; raw.mkdir(parents=True)
+    (raw / 'original.mp4').write_bytes(b'raw-not-collected')
+    calls=[]; actual_run=subprocess.run
+    def local(command, **kwargs):
+        calls.append(command)
+        if command[0] != 'rsync':
+            assert '--verify-path' in command
+            assert (Path(command[-1]) / 'conversion_manifest.json').is_file()
+            return subprocess.CompletedProcess(command, 0)
+        command=command[:]; index=command.index('-e'); del command[index:index+2]
+        command[-2]=command[-2].removeprefix('fake:')
+        return actual_run(command, **kwargs)
+    monkeypatch.setattr(desk.subprocess, 'run', local)
+    copied=Path(desk.collect(root,receipt,manifest))
+    assert copied == root / 'dataset_DROID/coffee'
+    assert (copied/'video.mp4').read_bytes() == b'preserved-video'
+    assert not (root/'dataset_realworld').exists()
+    assert json.loads((copied/'conversion_manifest.json').read_text())['request_sha256']=='original-fingerprint'
+    assert len(calls)==3 and '--checksum' in calls[1] and '--verify-path' in calls[2]
+
+
+def test_preparation_monitor_waits_for_actual_cpu_job_before_collection(tmp_path):
+    root, base, work, receipt, manifest=fixture(tmp_path)
+    manifest['evaluation']=None
+    manifest['preparation']={'output':'dataset_DROID/coffee'}
+    (receipt/'launch.json').write_text(json.dumps(manifest))
+    replies=[{'id':receipt.name,'state':'RUNNING','jobs':[],'job_ids':['123']}]
+    copied=[]
+    worker=desk.Worker(root,probe=lambda *a:replies,collector=lambda *a:copied.append(True) or '/converted')
+    worker.poll(); assert not copied
+    replies[0]['state']='COMPLETED'
+    worker.poll()
+    for _ in range(100):
+        if desk.load(receipt/'collection.json',{}).get('state')=='COLLECTED': break
+        time.sleep(.01)
+    assert copied == [True]
+
+
+def test_preparation_preserves_in_progress_local_conversion(tmp_path):
+    root, base, work, receipt, manifest=fixture(tmp_path)
+    manifest['evaluation']=None
+    manifest['preparation']={'output':'dataset_DROID/coffee'}
+    partial=root/'dataset_DROID/.coffee.building'; partial.mkdir(parents=True)
+    marker=partial/'conversion_request.json'; marker.write_text('local request')
+    target=desk.destination(root,receipt,manifest)
+    assert target.name.endswith('_yonsei') and target.name!='coffee'
+    assert marker.read_text()=='local request'
+
+
 def test_output_spec_never_selects_whole_outputs_tree(tmp_path):
     script = tmp_path / 'DP/eval/submit_eval.sh'
     assert yonsei.evaluation_spec(script, {'eval_out_dir': str(tmp_path / 'eval/outputs/run')}, tmp_path)['output'] == 'eval/outputs/run'

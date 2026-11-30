@@ -1,7 +1,7 @@
 {
   "project_root": "/data1/dohyeon/Skill_Boundary_Detector",
   "skillset_dir": "/data1/dohyeon/Skill_Boundary_Detector/lerobot/skillVLA/libero/configs/train_skills/DP/eval/partial_build/trans_small_libero90_obs20_future24_tasks0_9_20ep_10k_pca_dataset/source",
-  "output_dir": "/data1/dohyeon/Skill_Boundary_Detector/lerobot/skillVLA/libero/configs/train_skills/DP/eval/outputs/trans_small_libero90_obs20_future24_tasks0_9_20ep_10k_pca_dataset_24_5_5_15_7_4_1_0_current_gt/src",
+  "output_dir": "/data1/dohyeon/Skill_Boundary_Detector/lerobot/skillVLA/libero/configs/train_skills/DP/eval/outputs/trans_small_libero90_obs20_future24_tasks0_9_20ep_10k_pca_dataset_24_5_5_15_7_4_1_0_current_gt_imask0/src",
   "cache_source_dir": "",
   "cache_source_dirs": [],
   "policy_checkpoint_override": "/data1/dohyeon/Skill_Boundary_Detector/outputs_filtered/DP/libero_90_full_full_grounded_future_only_obs20_future24_transformer_constLR_small/checkpoints/010000/pretrained_model",
@@ -89,7 +89,7 @@
       "terminal_mask_frames": 24,
       "terminal_mask_mode": "fixed",
       "min_skill_len": 10,
-      "initial_mask_frames": 20,
+      "initial_mask_frames": 0,
       "peak_curvature_scale": 0.0
     }
   ],
@@ -5297,7 +5297,7 @@
     }
   },
   "dp_model_prefix": "trans_small",
-  "work_dir": "/data1/dohyeon/Skill_Boundary_Detector/lerobot/skillVLA/libero/configs/train_skills/DP/eval/partial_build/trans_small_libero90_obs20_future24_tasks0_9_20ep_10k_pca_dataset/workers/24_5_5_15_7_4_1_0_current_gt",
-  "report_root": "/data1/dohyeon/Skill_Boundary_Detector/lerobot/skillVLA/libero/configs/train_skills/DP/eval/outputs/trans_small_libero90_obs20_future24_tasks0_9_20ep_10k_pca_dataset_24_5_5_15_7_4_1_0_current_gt",
+  "work_dir": "/data1/dohyeon/Skill_Boundary_Detector/lerobot/skillVLA/libero/configs/train_skills/DP/eval/partial_build/trans_small_libero90_obs20_future24_tasks0_9_20ep_10k_pca_dataset/workers/24_5_5_15_7_4_1_0_current_gt_imask0",
+  "report_root": "/data1/dohyeon/Skill_Boundary_Detector/lerobot/skillVLA/libero/configs/train_skills/DP/eval/outputs/trans_small_libero90_obs20_future24_tasks0_9_20ep_10k_pca_dataset_24_5_5_15_7_4_1_0_current_gt_imask0",
   "report_video": true
 }

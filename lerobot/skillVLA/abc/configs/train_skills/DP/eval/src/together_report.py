@@ -78,10 +78,21 @@ def load_report(folder):
     probe = settings['probe_variants'][0]
     cluster = settings['cluster_variants'][0]
     boundary = settings['boundary_variants'][0]
-    label = (f"H={probe.get('descriptor_temporal_length', 'all')} · "
+    initial = int(boundary.get('initial_mask_frames', 0))
+    policy = Path(source_info.get('policy_path', ''))
+    checkpoint = policy.parent.name
+    model_label = ''
+    if checkpoint.isdigit():
+        step = int(checkpoint)
+        step_label = f'{step // 1000}K' if step % 1000 == 0 else str(step)
+        fresh = 'fresh ' if '_fresh' in policy.parents[2].name else ''
+        model_label = f'DP={fresh}{step_label} · '
+    label = (model_label + f"power={boundary.get('score_power', 1):g} · "
+             f"initial={str(initial) + 'f' if initial else 'OFF'} · "
+             f"terminal={boundary.get('terminal_mask_frames', 0)}f · "
+             f"H={probe.get('descriptor_temporal_length', 'all')} · "
              f"replan={probe.get('replan_interval', '?')} · K={cluster.get('k', '?')} · "
-             f"NMS={boundary.get('nms_frames', '?')} · SG={boundary.get('smooth_window', '?')}/{boundary.get('polyorder', '?')} · "
-             f"power={boundary.get('score_power', 1):g}")
+             f"NMS={boundary.get('nms_frames', '?')} · SG={boundary.get('smooth_window', '?')}/{boundary.get('polyorder', '?')}")
     return dict(folder=folder, cards=cards, dataset=dataset, label=label)
 
 

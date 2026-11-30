@@ -1,0 +1,62 @@
+# 기존 분리형 VSA를 고정하고, 현재 통합형의 detached Term 분기만 추가 학습.
+# VSA / Predictor FT의 common YAML은 변경하지 않음. 저장 루트는 global을 따름.
+skillvla_backbone: pi05
+
+warm_start:
+  # 기존 66% 평가의 VSA FT5K. PT 단계에서도 이 VSA를 그대로 고정해서 사용.
+  vsa_checkpoint:
+    run: bs16_libero_90_full_full_FSQ333_contrastive_2000_pt_grounded_UV_Bspline_denoising_dualbottleneck_pi05vlm_9_9_noproprio_vlast9_base_100k_libero_10_full_1_ft_bs16_frozenexpert_skillbspline_dino_fullloss
+    checkpoint: '005000'
+
+training_mode: pt_then_ft  # pt_then_ft | ft_only
+
+datasets:
+  pt:
+    skillvla_root: skillvla
+    source: libero_90_full_full
+    run: FSQ333_contrastive_2000_pt_grounded
+    n_episodes: all
+
+  ft:
+    skillvla_root: skillvla
+    source: libero_10_full_1
+    run: FSQ333_contrastive_2000_ft_grounded
+    episode_selection: per_task
+    n_episodes: 1
+    episode_ids: []
+
+# 현재 통합 Term과 동일한 target / 후속 skill 조건 / 종료 프레임 가중치.
+termination:
+  target_sigma: 1.0
+  positive_weight: 2.0
+  post_end_steps: 10
+
+training:
+  dataloader:
+    batch_size: 16
+    workers: 8
+    gpus: 1
+  optimizer:
+    base_lr: 2.5e-5
+  # 고정 VSA에는 activation graph가 없고, 새 Term 분기만 역전파함.
+  gradient_checkpointing: false
+  keep_checkpoints: 1
+  protect_checkpoints: [5000, 10000, 20000, 50000, 100000]
+  schedule:
+    pt_steps: 100000
+    ft_steps: 20000
+    lr_mode: warmup_constant
+    warmup_steps: 500
+    log_every: 100
+    save_every: 5000
+
+logging:
+  wandb:
+    enable: true
+    project: VLA_Terminator_Retrofit
+
+slurm:
+  gres: gpu:1
+  cpus: 8
+  memory: 96G
+  time: '48:00:00'

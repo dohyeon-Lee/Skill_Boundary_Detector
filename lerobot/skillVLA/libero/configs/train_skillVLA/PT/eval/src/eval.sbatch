@@ -70,7 +70,7 @@ if [ -z "${EVAL_GPU_GROUPS_JSON:-}" ]; then
 fi
 
 cd "${LEROBOT_ROOT}"
-SHARED_VENV="$(readlink -f "${PROJECT_ROOT}/.venv")"
+SHARED_VENV="$(readlink -f "${PROJECT_ROOT}/${EVAL_VENV_NAME:-.venv}")"
 EVAL_VENV="${SHARED_VENV}"
 source "${PROJECT_ROOT}/lerobot/skillVLA/libero/configs/src/node_local_venv.sh"
 if [ -n "${EVAL_VENV_ARCHIVE:-}" ]; then
@@ -84,6 +84,24 @@ export VIRTUAL_ENV="${EVAL_VENV}"
 export PATH="${EVAL_VENV}/bin:${PATH}"
 source "${PROJECT_ROOT}/lerobot/skillVLA/libero/configs/src/runtime_env.sh"
 unset LD_LIBRARY_PATH
+
+# Robosuite 1.4 otherwise opens a fixed /tmp/robosuite.log during import. On
+# shared nodes that file can belong to another user. Use its supported private
+# macros hook to disable that redundant file log; Slurm still captures stderr.
+"${EVAL_PYTHON}" - <<'PY'
+import fcntl
+import importlib.util
+from pathlib import Path
+
+spec = importlib.util.find_spec("robosuite")
+if spec is not None and spec.origin:
+    package = Path(spec.origin).parent
+    with (package / ".sbd_macros.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        private = package / "macros_private.py"
+        if not private.exists():
+            private.write_text("from . import macros\nmacros.FILE_LOGGING_LEVEL = None\n")
+PY
 
 # Coffee's pinned simulator runs in its own interpreter; it has no LIBERO assets.
 LIBERO_REPO_ROOT=""
@@ -250,7 +268,7 @@ for row in "${LOCAL_WORKER_ROWS[@]}"; do
         --env.type="${STAGE1_EVAL_ENV_TYPE:-libero}" \
         --env.task="${TARGET_TASK}" \
         --env.fps=20 \
-        --env.terminate_on_success=false \
+        --env.terminate_on_success=true \
         --env.task_ids="${worker_task_ids}" \
         --env.max_parallel_tasks="${MAX_PARALLEL_TASKS}" \
         --eval.batch_size="${EVAL_BATCH_SIZE}" \
