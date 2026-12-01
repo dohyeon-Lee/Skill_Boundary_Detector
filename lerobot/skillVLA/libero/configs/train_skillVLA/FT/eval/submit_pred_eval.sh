@@ -47,9 +47,10 @@ source "${CONFIG_LIB}/src/snapshot_config.sh"
 # Preflight before creating a snapshot or submitting anything. In particular,
 # a map without the completed SkillVLA build is not sufficient.
 "${PYTHON}" "${SCRIPT_DIR}/src/ft_pred_eval_config.py" --config "${CONFIG_PATH}"
+export SBD_CONFIG_SNAPSHOT_ROOT="${SCRIPT_DIR}/support/.config_snapshots"
 CONFIG_PATH="$(snapshot_config "${CONFIG_PATH}")"
 eval "$("${PYTHON}" "${SCRIPT_DIR}/src/ft_pred_eval_config.py" --config "${CONFIG_PATH}" --shell)"
-mkdir -p "${SCRIPT_DIR}/logs"
+mkdir -p "${SCRIPT_DIR}/support/logs"
 SBATCH_ARGS=(--job-name=FTpred --cpus-per-task="${FT_PRED_CPUS}" --mem="${FT_PRED_MEM}" --time="${FT_PRED_TIME}")
 [ -z "${FT_PRED_PARTITION}" ] || SBATCH_ARGS+=(--partition="${FT_PRED_PARTITION}")
 [ -z "${FT_PRED_QOS}" ] || SBATCH_ARGS+=(--qos="${FT_PRED_QOS}")
@@ -73,7 +74,7 @@ elif [ "$(submit_job_scheduler)" = slurm ]; then
   # Each array element can start as soon as one GPU is available; do not wait
   # for all GPUs to fit on one node/in one allocation.
   submit_job --array="0-$((FT_PRED_WORKER_COUNT - 1))%${FT_PRED_WORKER_COUNT}" \
-    --output=logs/%x_%A_%a.out --error=logs/%x_%A_%a.err \
+    --output=support/logs/%x_%A_%a.out --error=support/logs/%x_%A_%a.err \
     "${SBATCH_ARGS[@]}" "${SCRIPT_DIR}/src/pred_eval.sbatch"
 else
   # The local scheduler does not support Slurm arrays; reserve one GPU per job.

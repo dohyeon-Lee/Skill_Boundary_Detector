@@ -23,9 +23,9 @@ training:
     vision: false         # Vision encoder
     action_expert: false  # Action Expert
   keep_checkpoints: 1
-  protect_checkpoints: [3000, 5000, 10000, 20000]
+  protect_checkpoints: [3000, 5000, 10000]
   schedule:
-    steps: 20000
+    steps: 10000
     lr_mode: warmup_constant
     warmup_steps: 500
     log_every: 100

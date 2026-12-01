@@ -4880,3 +4880,49 @@ def test_random_gt_templates_do_not_install_exact_initial_states(monkeypatch):
     assert seen["episode_ids"] == [4, 2]
     assert [skills[0]["token"] for skills in maps[0][("Coffee_D0", 0)]] == [4, 2]
     assert envs["Coffee_D0"][0] is env
+
+
+def test_integrated_term_start_is_latched_until_an_actual_transition():
+    class Expert(_FakeExpert):
+        def __init__(self):
+            super().__init__()
+            self.config.vlm_termination_start_proprio = True
+            self.starts = []
+            self.action_starts = []
+
+        def predict_skill_code_and_focus_uv(self, batch):
+            return self.predict_skill_code(batch), torch.zeros(1, 2)
+
+        def predict_termination_probability(self, batch):
+            self.starts.append(batch['skill_start_state_normalized'].clone())
+            return torch.zeros(1)
+
+        def predict_action_chunk(self, batch):
+            self.action_starts.append(batch['skill_start_state_normalized'].clone())
+            return super().predict_action_chunk(batch)
+
+    expert = Expert()
+    wrapper = Stage1OraclePolicy(
+        expert, run_eval.VLMCheckpointTerminator(expert), skill_source='own', advance_mode='terminator',
+        end_mode='termination', end_threshold=.5, progress_threshold=.95,
+        max_skill_length=0, n_action_steps=2,
+    )
+    wrapper.set_reference_skill_token_sequences([[{'token': 3, 'gt_length': 5}, {'token': 7, 'gt_length': 5}]])
+    batch = _batch()
+    wrapper.select_action(batch)
+    batch[OBS_STATE] = torch.ones(1, 8)
+    wrapper.select_action(batch)
+    wrapper.select_action(batch)  # Replanning does not replace the start snapshot.
+    assert all((value == 0).all() for value in expert.starts)
+    assert all((value == 0).all() for value in expert.action_starts)
+    batch[OBS_STATE] = torch.full((1, 8), 2.)
+    wrapper._pending_advance = {0}
+    wrapper._activate_pending_advances(batch, torch.device('cpu'))
+    batch[OBS_STATE] = torch.full((1, 8), 3.)
+    wrapper.select_action(batch)
+    torch.testing.assert_close(expert.starts[-1], torch.full((1, 8), 2.))
+    wrapper.reset()
+    expert.predictions = [torch.tensor([4])]
+    wrapper.set_reference_skill_token_sequences([[{'token': 3, 'gt_length': 5}]])
+    wrapper.select_action(batch)
+    torch.testing.assert_close(expert.starts[-1], torch.full((1, 8), 3.))

@@ -141,6 +141,9 @@ class DeskTest(unittest.TestCase):
 
     def test_runpod_routes_require_confirmation_csrf_and_keep_other_queues_isolated(self):
         class RunPodFake(FakeMonitor):
+            def catalog(self, cloud, count, *, force=False):
+                return {"cloud": cloud, "count": count, "force": force, "gpus": []}
+
             def snapshot(self):
                 return {"pods": [{"id": "pod-one", "name": "FT GPU"}], "results": [], "config": {}}
 
@@ -160,6 +163,9 @@ class DeskTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body)["token"], self.server.token)
         self.assertTrue(monitor.started)
+        status, body = self.request("GET", "/runpod/api/catalog?cloud=COMMUNITY&count=4&refresh=1")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), {"cloud": "COMMUNITY", "count": 4, "force": True, "gpus": []})
         request = {"pod_id": "pod-one", "confirm": "pod-one"}
         self.assertEqual(self.request("POST", "/runpod/api/stop", request)[0], 403)
         self.assertEqual(self.request("POST", "/runpod/api/stop", request,

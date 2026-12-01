@@ -83,6 +83,8 @@ def test_pt_backend_selection_and_serialized_training_config(component, tmp_path
         pipeline.output_dir = destination
         assert pipeline.dataset.root == str(baseline['skillvla_dataset_dir'])
         assert pipeline.policy.skillvla_backbone == selected
+        if component == 'VSA':
+            assert pipeline.policy.vlm_termination_start_proprio == original['vlm_termination'].get('start_proprio', False)
         assert pipeline.to_dict()['policy']['type'] == ('skill_expert' if component == 'VSA' else 'skill_aux')
         assert pipeline.policy.transition_jitter_pmax_percent == 25
         outputs.append(pipeline.output_dir)

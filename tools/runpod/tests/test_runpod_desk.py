@@ -1,6 +1,7 @@
 """RunPod Desk contracts, with offline Pods/SSH and no chargeable operations."""
 import base64
 import copy
+import errno
 import importlib.util
 import json
 import os
@@ -185,6 +186,35 @@ class MonitorTests(unittest.TestCase):
         self.monitor = Monitor(self.folder, client=self.client, probe=self.probe)
         self.addCleanup(self.monitor.close)
 
+    def test_catalog_is_read_only_cached_by_cloud_and_count_and_preserves_stale_results(self):
+        from unittest.mock import Mock
+        self.client.catalog = Mock(return_value=[{"id": "gpu", "name": "B200"}])
+        first = self.monitor.catalog("SECURE", 2)
+        self.assertEqual(self.monitor.catalog("SECURE", 2), first)
+        self.client.catalog.assert_called_once_with("SECURE", 2)
+        self.client.catalog.side_effect = OSError("private-error")
+        stale = self.monitor.catalog("SECURE", 2, force=True)
+        self.assertEqual(stale["gpus"], first["gpus"])
+        self.assertTrue(stale["stale"])
+        self.assertNotIn("private-error", stale["error"])
+        with self.assertRaises(ValueError):
+            self.monitor.catalog("SECURE", 0)
+        self.assertEqual(self.client.stops, [])
+
+    def test_full_disk_does_not_kill_polling_and_next_refresh_recovers(self):
+        import threading
+        recovered = threading.Event()
+        def poll(**kwargs):
+            if not getattr(poll, "failed", False):
+                poll.failed = True
+                self.monitor.refresh.set()
+                raise OSError(errno.ENOSPC, "full")
+            recovered.set()
+        with patch.object(self.monitor, "poll", side_effect=poll):
+            self.monitor.start()
+            self.assertTrue(recovered.wait(2))
+            self.assertTrue(self.monitor.thread.is_alive())
+
     def test_account_balance_works_without_pods_and_has_a_one_minute_cache(self):
         self.client.values = []
         self.monitor.poll()
@@ -324,6 +354,18 @@ class MonitorTests(unittest.TestCase):
 
 
 class APIContractTests(unittest.TestCase):
+    def test_catalog_exposes_only_public_fields_and_requests_real_inventory(self):
+        response = {"gpus": [{"id": "NVIDIA B200", "name": "B200", "memory": 180,
+            "secure": True, "availability": "HIGH", "price": {"secure": 4},
+            "maxCount": {"secure": 8}, "private": "never-export"}]}
+        with patch("tools.runpod.desk.api.load_key", return_value="not-printed"), patch(
+            "tools.runpod.desk.api._api_json", return_value=response) as call:
+            rows = RunPodAPI().catalog("SECURE", 2)
+        query = parse_qs(urlsplit(call.call_args.args[1]).query)
+        self.assertEqual(query["include"], ["AVAILABILITY"])
+        self.assertEqual(query["count"], ["2"])
+        self.assertEqual(rows[0]["hourly_price"], 4)
+        self.assertNotIn("never-export", json.dumps(rows))
     def balance_reply(self, response):
         with patch("tools.runpod.desk.api.load_key", return_value="never-print-this-key"), patch("tools.runpod.desk.api.api_opener") as opener:
             opener.return_value.open.return_value.__enter__.return_value = SimpleNamespace(

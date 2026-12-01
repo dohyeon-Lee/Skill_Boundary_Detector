@@ -354,6 +354,7 @@ class VLMCheckpointTerminator:
 
     def __init__(self, policy):
         self.policy = policy
+        self.requires_start_proprio = bool(getattr(getattr(policy, "config", None), "vlm_termination_start_proprio", False))
 
     def reset(self):
         pass
@@ -371,6 +372,8 @@ class VLMCheckpointTerminator:
             "observation.images.image": image,
             "observation.images.wrist_image": wrist_image,
         }
+        if self.requires_start_proprio:
+            batch["skill_start_state_normalized"] = kwargs["normalized_start_state"]
         probability = self.policy.predict_termination_probability(batch)
         return torch.zeros_like(probability), probability
 
@@ -978,6 +981,7 @@ class Stage1OraclePolicy(PreTrainedPolicy):
         self._preskill_last_observations: list[dict | None] = [None] * count
         self._preskill_inputs: list[dict | None] = [None] * count
         self._terminator_start_states: list[torch.Tensor | None] = [None] * count
+        self._terminator_normalized_start_states: list[torch.Tensor | None] = [None] * count
         self._active_trace = [None] * count
         self._pending_advance: set[int] = set()
         self._pending_episode_done: set[int] = set()
@@ -1480,6 +1484,8 @@ class Stage1OraclePolicy(PreTrainedPolicy):
         if not hasattr(self, "_terminator_start_states"):
             self._terminator_start_states = [None] * len(self._skill_order)
         self._terminator_start_states[batch_index] = None
+        if hasattr(self, "_terminator_normalized_start_states"):
+            self._terminator_normalized_start_states[batch_index] = None
         skill_index = self._skill_order[batch_index]
         record = {
             "batch_index": batch_index,
@@ -2511,7 +2517,8 @@ class Stage1OraclePolicy(PreTrainedPolicy):
             # observation.  Previously this happened on the next policy call,
             # after the first action of the new skill had already executed.
             if (
-                bool(getattr(self.terminator, "requires_start_proprio", False))
+                (bool(getattr(self.terminator, "requires_start_proprio", False))
+                 or bool(getattr(self.policy.config, "vlm_termination_start_proprio", False)))
                 and raw_start_source is not None
             ):
                 self._terminator_start_states[batch_index] = (
@@ -2520,6 +2527,8 @@ class Stage1OraclePolicy(PreTrainedPolicy):
                     .to(device=device, dtype=torch.float32)
                     .clone()
                 )
+                if getattr(self.policy.config, "vlm_termination_start_proprio", False):
+                    self._terminator_normalized_start_states[batch_index] = batch[OBS_STATE][batch_index].detach().clone()
         self._reset_terminator_history(accepted_indices, batch, seed_current=seed_history)
         self._pending_advance.clear()
         # All requested indices were handled in this observation.  Returning
@@ -2646,6 +2655,11 @@ class Stage1OraclePolicy(PreTrainedPolicy):
                         for index in range(batch_size)
                     ]
                 )
+                if getattr(self.terminator, "uses_vsa_prefix", False):
+                    for index in range(batch_size):
+                        if self._terminator_normalized_start_states[index] is None:
+                            self._terminator_normalized_start_states[index] = batch[OBS_STATE][index].detach().clone()
+                    terminator_kwargs["normalized_start_state"] = torch.stack(self._terminator_normalized_start_states)
             if bool(getattr(self.terminator, "requires_goal_xyz", False)):
                 terminator_kwargs["goal_xyz"] = torch.as_tensor(
                     np.stack(self._current_end_poses(batch_size)),
@@ -2818,6 +2832,13 @@ class Stage1OraclePolicy(PreTrainedPolicy):
                 action_batch[SKILL_START_STATE] = torch.stack(
                     [self._skill_start_states[index] for index in range(batch_size)]
                 )
+            if getattr(self.policy.config, "vlm_termination_start_proprio", False):
+                # The transition observation is latched before the new skill's
+                # first action. Replanning cannot reset this private Term input.
+                for index in range(batch_size):
+                    if self._terminator_normalized_start_states[index] is None:
+                        self._terminator_normalized_start_states[index] = batch[OBS_STATE][index].detach().clone()
+                action_batch["skill_start_state_normalized"] = torch.stack(self._terminator_normalized_start_states)
             if getattr(self.policy.config, "dual_uses_start_proprio", False):
                 # Latch normalized state only: no start-image encoding or storage.
                 # _start_skill resets this cache even when consecutive tokens match.

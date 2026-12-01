@@ -50,6 +50,7 @@ const nativeFetch=window.fetch.bind(window), requests=[];
 window.fetch=async (path,options={})=>{
   requests.push({path,options});
   if(path==="/runpod/api/state")return {ok:true,json:async()=>JSON.parse(JSON.stringify(fixtureState))};
+  if(path.startsWith("/runpod/api/catalog?"))return {ok:true,json:async()=>({gpus:[{name:"B200",memory_gb:180,availability:"HIGH",hourly_price:4}],updated_at:fixtureState.updated_at,error:"",stale:false})};
   if(path==="/runpod/api/stop")return {ok:true,json:async()=>({message:"Stopped fixture"})};
   throw new Error("Unexpected API request: "+path);
 };
@@ -69,6 +70,10 @@ CHECKS = r"""
   try {
     await wait(()=>document.querySelectorAll(".pod-card").length===3);
     if(!sessionStorage.getItem("reloaded")){
+      document.getElementById("gpu-catalog").open=true;
+      await wait(()=>document.querySelectorAll("#catalog-rows tr").length===1);
+      assert(document.getElementById("catalog-rows").textContent.includes("B200"),"Expandable GPU inventory loads live catalog rows");
+      document.getElementById("gpu-catalog").open=false;
       assert(document.getElementById("account-balance").textContent==="$125.26","Account credit balance is visible above the Pods");
       fixtureState.account.stale=true;fixtureState.account.error="잔액 조회 실패";
       await load();await tick();

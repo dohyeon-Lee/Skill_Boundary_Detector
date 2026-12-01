@@ -138,6 +138,14 @@ class PI05Config(PreTrainedConfig):
             )
         for name in cls._REMOVED_LORA_FIELDS:
             migrated.pop(name, None)
+        # Official converted DROID weights include a disabled relative-action
+        # option from a newer LeRobot config. This implementation already uses
+        # absolute gripper + joint velocity commands; never silently enable an
+        # unsupported subtraction of joint positions from those commands.
+        if migrated.get('use_relative_actions') not in (None, False):
+            raise ValueError('Enabled external pi05 use_relative_actions is unsupported.')
+        for name in ('use_relative_actions', 'relative_exclude_joints', 'action_feature_names'):
+            migrated.pop(name, None)
         # Preserve supported component overrides (including LLM-only training).
         # Only discard disabled external fields if this implementation lacks them.
         for name in ("gradient_checkpointing_expert", "gradient_checkpointing_llm", "gradient_checkpointing_vision"):

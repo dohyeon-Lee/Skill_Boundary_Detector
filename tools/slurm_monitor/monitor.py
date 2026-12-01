@@ -130,6 +130,18 @@ class Monitor:
         row.setdefault("events", [])
         row.setdefault("delivery", {"status": "none"})
 
+    def evaluation_status(self, row, previous):
+        # Ended attempts have an immutable cutoff for build/eval counters.
+        # Reuse their saved result rather than rescanning a large dataset on
+        # every poll and delaying newly started or stopped trainers.
+        if (row.get("terminal") and previous.get("terminal")
+                and row.get("state") == previous.get("state")
+                and row.get("ended_at") == previous.get("ended_at")
+                and row.get("outputs") == previous.get("outputs")
+                and previous.get("evaluation_progress")):
+            return {"evaluation_progress": previous["evaluation_progress"]}
+        return self.evaluations.enrich(row)
+
     def snapshot(self):
         with self.lock:
             jobs = []
@@ -179,7 +191,7 @@ class Monitor:
                 with self.lock:
                     previous = self.jobs.get(key, {})
                 enriched[key] = self.slurm.enrich({**previous, **job})
-                enriched[key].update(self.evaluations.enrich(enriched[key]))
+                enriched[key].update(self.evaluation_status(enriched[key], previous))
             with self.lock:
                 for key, job in enriched.items():
                     if key not in self.jobs:
@@ -208,12 +220,20 @@ class Monitor:
             with self.lock:
                 self.poll_error = str(error)
         finally:
-            with self.lock:
-                try:
-                    found_training = training.collect(self.config["project_root"], self.jobs.values(),
-                        self.data["trainings"], self.config["history_days"])
+            try:
+                with self.lock:
+                    root, days = self.config["project_root"], self.config["history_days"]
+                    allocations = [dict(row) for row in self.jobs.values()]
+                    previous_trainings = {key: dict(row) for key, row in self.data["trainings"].items()}
+                # Filesystem reads and build counters must not hold the same
+                # lock as HTTP snapshots and stop requests.
+                found_training = training.collect(root, allocations, previous_trainings, days)
+                for key, row in found_training.items():
+                    if self.stopping.is_set():
+                        break
+                    row.update(self.evaluation_status(row, previous_trainings.get(key, {})))
+                with self.lock:
                     for key, row in found_training.items():
-                        row.update(self.evaluations.enrich(row))
                         previous = self.data["trainings"].get(key, {})
                         owned = {k: previous[k] for k in ("prompt", "armed", "armed_for_completion", "output_label", "delivery", "events", "cancel") if k in previous}
                         row.update(owned)
@@ -228,9 +248,12 @@ class Monitor:
                         self.data["trainings"][key] = row
                     self.save()
                     self.dispatch.set()
-                except Exception as error:
+            except Exception as error:
+                with self.lock:
                     self.poll_error = (self.poll_error + "\n" if self.poll_error else "") + "학습 상태 조회 실패: " + str(error)
-                self.polling = False
+            finally:
+                with self.lock:
+                    self.polling = False
 
     def configure(self, values):
         allowed = {"interval", "thread_id", "codex_home", "codex_command", "codex_remote"}

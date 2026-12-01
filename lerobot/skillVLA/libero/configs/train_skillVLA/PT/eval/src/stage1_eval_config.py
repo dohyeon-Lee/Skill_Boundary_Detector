@@ -399,23 +399,33 @@ def _safe_name(value: str, *, field: str) -> str:
     return value
 
 
-def _organized_output_dir(root: Path, name: str) -> Path:
+def _organized_output_dir(root: Path, name: str, *, family: str | None = None) -> Path:
     """Keep old YAML output_name values working after local results organization."""
     registry = root / "output_locations.json"
+    default = root / family / name if family else root / name
     if not registry.is_file():
-        return root / name
+        return default
     data = json.loads(registry.read_text())
     if data.get("version") != 1:
         raise ValueError(f"Unsupported output locations registry: {registry}")
     relative = data["locations"].get(name)
     if relative is None:
-        return root / name
+        return default
     target = root / relative
     if not target.resolve().is_relative_to(root.resolve()) or not target.is_dir():
         raise ValueError(f"Invalid/missing organized output directory: {target}")
     if (root / name).exists():
         raise ValueError(f"Both flat and grouped output directories exist for {name}.")
     return target
+
+
+def _output_family(models: list[dict]) -> str:
+    # The VSA owns the backbone. A pi05 Predictor does not make a GR00T
+    # rollout a pi05 evaluation; cross-backbone comparison uses the GR00T runtime.
+    return "groot" if any(
+        str(model["policy"].get("skillvla_backbone", "pi05")).startswith("groot")
+        for model in models
+    ) else "pi05"
 
 
 def _clean_label(value: str) -> str:
@@ -2111,13 +2121,11 @@ def build_settings(config: dict) -> dict:
             raise ValueError("attention_map.max_chunks_per_task must be positive.")
         if int(attention_map.get("every_n_chunks", 1)) <= 0:
             raise ValueError("attention_map.every_n_chunks must be positive.")
-    # Wrappers that reuse this engine (FT/eval) keep their own outputs/ and logs/.
+    # Wrappers that reuse this engine (FT/eval) keep their own outputs/ and support/.
     eval_work_dir = Path(
         os.environ.get("STAGE1_EVAL_WORK_DIR", "") or _HERE.parent.parent
     ).expanduser()
-    eval_outputs_root = eval_work_dir / (
-        "attention_outputs" if attention_enabled else "outputs"
-    )
+    eval_outputs_root = eval_work_dir / "outputs"
     outputs_root = project_root / str(get_value(config, "outputs_root", "outputs"))
     obsolete = [
         field
@@ -2678,6 +2686,19 @@ def build_settings(config: dict) -> dict:
         separators=(",", ":"),
     )
     primary = resolved[0]
+    output_family = _output_family(resolved)
+    eval_output_dir = _organized_output_dir(eval_outputs_root, output_name, family=output_family)
+    if attention_enabled:
+        eval_output_dir = eval_outputs_root / output_family / "attention" / output_name
+    # Remote snapshots preserve locally organized resume paths without copying
+    # the result registry or requiring existing result directories on that host.
+    frozen_relative = config.get("_resolved_eval_output_relative")
+    if frozen_relative:
+        relative = Path(frozen_relative)
+        if (not relative.parts or relative.is_absolute() or ".." in relative.parts
+                or relative.parts[0] != output_family):
+            raise ValueError("Invalid frozen evaluation output directory")
+        eval_output_dir = eval_outputs_root / relative
     grid_columns = _resolve_video_grid_columns(
         config,
         model_count=model_count,
@@ -2718,7 +2739,8 @@ def build_settings(config: dict) -> dict:
         "architecture_label": primary["architecture_label"],
         "conditioning_route": primary.get("conditioning_route", ""),
         "action_loss_mode": primary["action_loss_mode"],
-        "eval_out_dir": _organized_output_dir(eval_outputs_root, output_name),
+        "eval_out_dir": eval_output_dir,
+        "eval_output_family": output_family,
         "target_task": target_task,
         "dataset_task_ids": json.dumps(task_ids, separators=(",", ":")),
         "task_ids": json.dumps(env_task_ids, separators=(",", ":")),

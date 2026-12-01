@@ -81,6 +81,7 @@ fi
 CONFIG_LIB="$(dirname "${CONFIG_PATH}")"
 while [ ! -f "${CONFIG_LIB}/src/snapshot_config.sh" ]; do CONFIG_LIB="$(dirname "${CONFIG_LIB}")"; done
 source "${CONFIG_LIB}/src/snapshot_config.sh"
+export SBD_CONFIG_SNAPSHOT_ROOT="${STAGE1_EVAL_WORK_DIR}/support/.config_snapshots"
 CONFIG_PATH="$(snapshot_config "${CONFIG_PATH}")"
 
 STAGE1_EVAL_EXPORTS="$(
@@ -166,7 +167,7 @@ SBATCH_ARGS=(
 [ -z "${EVAL_DEPENDENCY}" ] || SBATCH_ARGS+=(--dependency="${EVAL_DEPENDENCY}")
 
 cd "${STAGE1_EVAL_WORK_DIR}"
-mkdir -p logs
+mkdir -p support/logs
 echo "Submit Stage-1 eval"
 echo "  models : ${MODEL_ARCHITECTURES}"
 echo "  tasks  : ${TARGET_TASK} dataset=${DATASET_TASK_IDS} env=${TASK_IDS}"
@@ -215,6 +216,6 @@ else
   echo "  mode   : array ${ARRAY_SPEC}"
   STAGE1_EVAL_DIR="${SCRIPT_DIR}" STAGE1_EVAL_CONFIG="${CONFIG_PATH}" \
     bash "${_SUBMIT_JOB_SRC}/submit_job.sh" batch --array="${ARRAY_SPEC}" \
-      --output=logs/%x_%A_%a.out --error=logs/%x_%A_%a.err \
+      --output=support/logs/%x_%A_%a.out --error=support/logs/%x_%A_%a.err \
       "${SBATCH_ARGS[@]}" "${EVAL_EXEC_SCRIPT}"
 fi

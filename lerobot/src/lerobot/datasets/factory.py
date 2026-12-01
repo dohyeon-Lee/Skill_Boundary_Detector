@@ -36,6 +36,21 @@ IMAGENET_STATS = {
 }
 
 
+def _restrict_droid_state_only_columns(dataset, delta_timestamps):
+    """Do not send preserved camera/EEF/source tensors through DP worker IPC.
+
+    Conversion deliberately retains these fields for later VLA geometry. A
+    state-only DP only needs its conditioning/target windows and row identity.
+    With many prefetched workers, unused storages can exhaust file descriptors.
+    The selection is in memory; source Parquet and metadata stay untouched.
+    """
+    required = {OBS_STATE, ACTION, 'index', 'episode_index', 'frame_index',
+                'timestamp', 'task_index', 'subtask_index', *(delta_timestamps or {})}
+    columns = [key for key in dataset.hf_dataset.column_names if key in required]
+    dataset.reader.hf_dataset = dataset.hf_dataset.select_columns(columns)
+    logging.info('DROID state-only DP worker columns: %s', columns)
+
+
 def resolve_delta_timestamps(
     cfg: PreTrainedConfig, ds_meta: LeRobotDatasetMetadata
 ) -> dict[str, list] | None:
@@ -392,6 +407,7 @@ def make_dataset(cfg: TrainPipelineConfig) -> ABCNativeDataset | LeRobotDataset 
                             ),
                             include_preskill_plan_inputs=getattr(cfg.policy, "uses_bspline_preskill_memory", False),
                             vlm_termination_enabled=bool(getattr(cfg.policy, "vlm_termination_enabled", False)),
+                            vlm_termination_start_proprio=bool(getattr(cfg.policy, "vlm_termination_start_proprio", False)),
                             vlm_termination_post_end_steps=int(getattr(cfg.policy, "vlm_termination_post_end_steps", 10)),
                             goal_xyz_uv_noise=(getattr(cfg.policy, "uses_gt_expert_xyz", False)
                                                or getattr(cfg.policy, "uses_skill_uv_goal_conditioning", False)),
@@ -701,6 +717,7 @@ def make_dataset(cfg: TrainPipelineConfig) -> ABCNativeDataset | LeRobotDataset 
                 # conversion. Cache only these small columns, never camera data.
                 columns = [key for key in (OBS_STATE, ACTION) if key in (delta_timestamps or {})]
                 dataset.cache_delta_columns(columns)
+                _restrict_droid_state_only_columns(dataset, delta_timestamps)
                 logging.info("Cached DROID DP temporal columns in CPU RAM: %s", columns)
             if (
                 isinstance(dataset, LeRobotDataset)

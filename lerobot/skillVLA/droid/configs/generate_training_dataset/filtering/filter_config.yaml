@@ -1,0 +1,12 @@
+# CPU only. Reads a completed conversion; never edits the source or running jobs.
+source_dataset: play_data
+output_name: play_data_noops
+workers: 4
+
+# Remove only the interiors of sustained pauses; preserve motion/gripper transitions.
+filter:
+  joint_motion_threshold: 0.002      # weak noops preset; maximum measured radians/frame
+  command_change_threshold: 0.02     # change in normalized DROID joint command
+  gripper_motion_threshold: 0.005    # command AND measured position, normalized 0..1
+  min_pause_frames: 8                # at 15 Hz; shorter pauses are retained
+  preserve_edge_frames: 2            # retain both ends of each pause

@@ -1,4 +1,4 @@
-"""Import recorded LeRobot-v3 coffee demos without changing action semantics.
+"""Import recorded LeRobot-v3 realworld demos without changing action semantics.
 
 Recorded actions are absolute joint targets, not DROID velocity commands.
 Keep original numeric fields and camera-to-base transforms; letterbox images
@@ -25,7 +25,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import yaml
 
-from camera_geometry import pose6_to_rotvec, resize_geometry
+from camera_geometry import pose6_to_rotvec, resize_geometry, resize_rgb
 from hf_source import HubSource, safe_child
 from prepare_dataset import HERE, ROOT, CAMERAS, write_json, sha256, vector_stats, link
 
@@ -54,6 +54,12 @@ def load_settings(path, dataset=None, group=None):
     elif group:
         cfg['droid_dataset'] = {**cfg['droid_dataset'], 'group': group}
     cfg = runpy.run_path(str(CONFIGS / 'src/dataset_registry.py'))['configure'](cfg)
+    cfg.setdefault('success_only', True)
+    if type(cfg['success_only']) is not bool:
+        raise ValueError('success_only must be a YAML boolean')
+    if cfg.get('filtered_from'):
+        raise ValueError('This dataset is a filtered conversion. Create/verify it with '
+                         '../filtering/filter_dataset.sh; do not download or reconvert it from raw data.')
     if cfg.get('source_format') != 'realworld_lerobot':
         raise ValueError('This importer requires source_format: realworld_lerobot')
     if cfg.get('recorded_action_space') != 'joint_position':
@@ -103,7 +109,10 @@ def numeric(series, shape, dtype=np.float64):
 def source_frame(root, info, episode):
     path = safe_child(root, info['data_path'].format(chunk_index=int(episode['data/chunk_index']),
                                                    file_index=int(episode['data/file_index'])))
-    frame = pd.read_parquet(path)
+    # HF Array2D/Array3D extensions can produce broken Pandas extension dtypes
+    # under concurrent reads (notably Pandas 3). Build ordinary scalar/list
+    # columns directly from Arrow, preserving every matrix element and shape.
+    frame = pd.DataFrame(pq.read_table(path).to_pydict())
     frame = frame[frame.episode_index == int(episode['episode_index'])].copy()
     length = int(episode['length'])
     if len(frame) != length or not np.array_equal(frame.frame_index, np.arange(length)):
@@ -210,8 +219,7 @@ def transcode_interval(source, target, start, length, cfg):
                 break
             if index != start + written:
                 raise ValueError('Episode video frames are missing or duplicated')
-            resized = frame.reformat(width=rw, height=rh, format='rgb24').to_ndarray()
-            rgb = np.zeros((height, width, 3), dtype=np.uint8); rgb[top:top+rh, left:left+rw] = resized
+            rgb = resize_rgb(frame.to_ndarray(format='rgb24'), cfg['image_size'])
             pixels = rgb.reshape(-1, 3).astype(np.float64) / 255
             sums += pixels.sum(0); squares += np.square(pixels).sum(0)
             low = np.minimum(low, pixels.min(0)); high = np.maximum(high, pixels.max(0))
@@ -374,7 +382,7 @@ def convert(cfg, info, selected, excluded, inputs):
     from lerobot.datasets.feature_utils import create_empty_dataset_info
     out = Path(cfg['output_path']); out.parent.mkdir(parents=True, exist_ok=True)
     request = {'format': FORMAT, 'inputs': inputs, 'episodes': selected,
-               'settings': {key: cfg[key] for key in ['action_mode', 'recorded_action_space', 'camera_mapping', 'cameras', 'image_size', 'image_transform', 'fps', 'video_crf']},
+               'settings': {key: cfg[key] for key in ['action_mode', 'recorded_action_space', 'camera_mapping', 'cameras', 'image_size', 'image_transform', 'fps', 'video_crf', 'success_only']},
                'converter_sha256': sha256(Path(__file__)), 'geometry_sha256': sha256(HERE / 'camera_geometry.py')}
     fingerprint = hashlib.sha256(json.dumps(request, sort_keys=True).encode()).hexdigest()
     with out.with_name('.' + out.name + '.lock').open('a') as lock:
@@ -433,6 +441,8 @@ def convert(cfg, info, selected, excluded, inputs):
                    'raw_eef_pose': 'XYZ_metres_Euler_xyz_radians', 'geometry_path': 'meta/droid/episodes/{episode_index:06d}.npz',
                    'provenance_path': 'meta/droid/episodes/{episode_index:06d}.json', 'image_transform': 'letterbox',
                    'source_frame_mapping': 'source.frame_index', 'recorded_camera_mapping': cfg['camera_mapping'],
+                   'image_resize_interpolation': 'Pillow.BICUBIC',
+                   'image_storage_size': cfg['image_size'], 'video_crf': cfg['video_crf'],
                    'image_projection_alignment_verified': False})
         write_json(work / 'meta/info.json', result)
         verify(work)

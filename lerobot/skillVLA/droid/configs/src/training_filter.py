@@ -13,6 +13,41 @@ def raw_episode_mask(root, episode):
     """Compute on original H5 commands, then map to converted frame indices."""
     import h5py
     root = Path(root)
+    info = json.loads((root / 'meta/info.json').read_text()) if (root / 'meta/info.json').is_file() else {}
+    if info.get('droid', {}).get('pause_filter'):
+        # Compute the original rule before time compression, then select the
+        # surviving original frames. Do not treat a removed pause as motion.
+        import hashlib
+        contract = info['droid']['pause_filter']
+        parent = Path(contract['source'])
+        # A collected dataset keeps its original remote provenance. Relocate
+        # only to a sibling with the exact original manifest, never by name alone.
+        if not (parent / 'conversion_manifest.json').is_file():
+            parent = root.resolve().parent / parent.name
+        manifest = parent / 'conversion_manifest.json'
+        if not manifest.is_file() or hashlib.sha256(manifest.read_bytes()).hexdigest() != contract['source_manifest_sha256']:
+            raise ValueError('Original converted source is required to prepare the filtered idle mask')
+        original = raw_episode_mask(parent, episode)
+        with np.load(root / info['droid']['geometry_path'].format(episode_index=int(episode)), allow_pickle=False) as geometry:
+            indices = _core['_frame_indices'](geometry['source_frame_index'], len(original))
+        return original[indices]
+    if info.get('droid', {}).get('derived_joint_velocity_available'):
+        # Realworld imports retain every original control frame, so the same
+        # non-idle rule can use the explicitly derived controller commands.
+        import pyarrow.parquet as pq
+        parts = sorted((root / 'meta/episodes').rglob('*.parquet'))
+        record = next(row for part in parts for row in pq.read_table(part).to_pylist()
+                      if int(row['episode_index']) == int(episode))
+        path = root / info['data_path'].format(chunk_index=int(record['data/chunk_index']),
+                                             file_index=int(record['data/file_index']))
+        data = pq.read_table(path, columns=['episode_index', 'source.frame_index', 'derived.action.joint_velocity'])
+        ids = np.asarray(data['episode_index'].to_pylist()).reshape(-1)
+        select = ids == int(episode)
+        indices = np.asarray(data['source.frame_index'].to_pylist()).reshape(-1)[select]
+        if not np.array_equal(indices, np.arange(int(record['length']))):
+            raise ValueError('Realworld idle filtering requires preserved dense original control frames')
+        velocity = np.asarray(data['derived.action.joint_velocity'].to_pylist(), dtype=np.float32)[select]
+        return _core['nonidle_start_mask'](velocity)
     provenance = json.loads((root / f'meta/droid/episodes/{int(episode):06d}.json').read_text())
     source = Path(provenance['directory']) / 'trajectory.h5'
     if not source.is_file():
@@ -37,12 +72,13 @@ def dataset_mask(dataset, config, stage):
     keep = np.zeros(len(dataset), dtype=bool)
     cached = None
     info = getattr(getattr(dataset, 'meta', None), 'info', {})
-    if info.get('droid_nonidle_path'):
+    if config.get('nonidle_cache_path') or info.get('droid_nonidle_path'):
         import hashlib
-        path = Path(dataset.root).parent / info['droid_nonidle_path']
+        path = (Path(config['nonidle_cache_path']) if config.get('nonidle_cache_path')
+                else Path(dataset.root).parent / info['droid_nonidle_path'])
         with path.open('rb') as stream:
             digest = hashlib.file_digest(stream, 'sha256').hexdigest()
-        if digest != info['droid_nonidle_sha256']:
+        if digest != config.get('nonidle_cache_sha256', info.get('droid_nonidle_sha256')):
             raise ValueError('DROID portable idle mask SHA256 differs from the build contract')
         with np.load(path, allow_pickle=False) as archive:
             cached = {int(ep): archive['keep'][archive['episode_id'] == ep]

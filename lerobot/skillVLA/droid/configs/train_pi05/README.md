@@ -1,0 +1,88 @@
+# DROID ordinary pi05 PT / FT
+
+These are ordinary pi05 policies: no SkillVLA bottlenecks, DP, FSQ, Predictor,
+Terminator, or skill labels are required. Both stages default to the official
+LeRobot `models/pi05_droid` weights. The current PT/FT YAMLs explicitly select
+`coffee_making_noops/all`; remove their `dataset` entry to inherit the active
+DROID global dataset/group instead.
+The existing LIBERO pi05 native trainer, processor saving, flow-matching loss,
+AdamW and checkpoint format are reused.
+
+```bash
+cd lerobot/skillVLA/droid/configs/train_pi05/PT
+./submit_train.sh --dry-run       # resolve settings; no files/jobs created
+./submit_train.sh --yonsei-plan   # portable input/resource plan; no SSH
+./submit_train.sh --yonsei-check  # read-only remote prerequisite inspection
+./submit_train.sh --yonsei        # prepare portable inputs, transfer missing inputs, submit
+# Local existing allocation: ./submit_train.sh --JOB_ID
+
+cd ../FT
+./submit_train.sh --yonsei
+```
+
+Each stage has exactly one editable YAML, `pi05_PT_config.yaml` or
+`pi05_FT_config.yaml`. `--config PATH` and `TRAIN_PI05_CONFIG` can select another
+configuration. An optional `dataset: {name: success_5k, group: without_deformable}`
+overrides the global selection for that stage. Otherwise the current global
+`coffee_making/all` means all 25 converted coffee demonstrations.
+
+Set FT `episode_ids: [0, 1]` to select two demonstrations without deleting,
+renumbering or rebuilding the corpus. Output names include an episode selection
+hash. FT `pretrained_model` can instead point to
+`outputs_DROID/pi05_PT/<run>/checkpoints/100000/pretrained_model`; this loads only
+the PT model weights, with a new FT optimizer, scheduler and W&B run.
+Subset runs use a separate linked-video training view and fit state/action
+normalization only on the selected episodes, without modifying the source data.
+
+## Interface and defaults
+
+The [official DROID adapter](https://github.com/Physical-Intelligence/openpi/blob/main/src/openpi/policies/droid_policy.py)
+uses an exterior view plus wrist, 7 measured joint positions plus gripper state,
+and 7 joint velocity commands plus an absolute gripper action. The
+[released pi05 DROID configuration](https://github.com/Physical-Intelligence/openpi/blob/main/src/openpi/training/config.py)
+has a 15-step prediction horizon. We preserve that interface and horizon:
+
+- Select exterior_1 or exterior_2 explicitly; coffee has only exterior_1.
+  Both camera names map to the official base/wrist slots. The absent third
+  slot receives a false mask, rather than duplicating a real camera.
+- Inputs are resized with padding to 224, preserving aspect ratio. Language
+  comes from each episode's recorded task; normalized state is discretized by
+  the existing pi05 state tokenizer. No EEF start-position grounding is applied
+  to joint angles, and no relative-action subtraction is applied to velocities.
+- Actions/proprio have 8 real dimensions, padded by pi05 to its 32D internal
+  interface. `vla_chunk_size` and `vla_replan_steps` inherit global (15 / 8).
+- Quantile normalization uses the target converted dataset by default.
+  `normalization_stats: pretrained` requires actual saved state/action
+  normalizer tensors; the bare official download has none and is rejected in
+  that mode. Resume always retains its saved statistics.
+- PT: batch16/workers8, LR2.5e-5, constant after warmup1000, 100k steps, 10k saves.
+  FT: batch16/workers4, LR2.5e-5, warmup500, 10k steps, 1k saves. These defaults
+  follow the project's LIBERO runs, not a claim to reproduce PI's pretraining.
+- VLM, vision and Expert are all trainable; no LoRA. Gradient checkpointing is
+  initially false, or can be set to true / `{expert: false, llm: true, vision: false}`.
+  Spawned persistent workers, prefetch4 and pinned memory are enabled.
+
+Global `idle_filter.PT_PI05` and `FT_PI05` independently select training starts.
+Full trajectories and future action chunks stay intact. On public DROID this
+uses the original H5 commands mapped through preserved frame indices. Coffee
+uses its explicitly derived DROID command `(target_joint - measured_joint)/0.2`,
+not measured angular speed. Before remote submission, the lab produces a small
+SHA-checked mask cache and transfers that cache, not the original raw H5 tree.
+`--yonsei-check` does not create this cache; actual submission does.
+
+## Saves and safety
+
+Outputs are `outputs_DROID/pi05_PT/<run>` / `outputs_DROID/pi05_FT/<run>`.
+Latest1 plus PT50k/100k or FT3k/5k/10k are retained, using LIBERO's pi05 retention
+only after a complete native save. Model, processors, optimizer, scheduler and
+RNG are saved together. Reinvoking the same run resumes the newest verified
+full-state checkpoint and W&B history; warmup and optimizer are not restarted.
+Incomplete output directories are preserved and cause an error, never deleted.
+
+Contracts reject changed corpus, group/episode selection, camera mapping,
+normalization mode, action horizon or idle rule under the same run name.
+Use a new `run_name` for such changes. Frozen per-launch YAMLs prevent later
+edits from altering pending runs. The common memory guard applies; there is no
+automatic retry with a changed batch, checkpointing setup, or training stage.
+Yonsei dispatch automatically transfers missing pi05/tokenizer checkpoints and
+the completed converted dataset. No job is submitted by a dry-run or check.

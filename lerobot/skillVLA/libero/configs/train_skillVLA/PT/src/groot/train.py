@@ -125,6 +125,8 @@ def resume_config(cfg, last, component):
                              ('groot_bridge_gate_init', 0.01), ('bspline_gripper_action', False)):
             if source.get(key, default) != getattr(cfg.policy, key):
                 raise ValueError(f'Existing GR00T output uses different {key}; start a fresh PT run')
+    if (component == 'VSA' and source.get('vlm_termination_start_proprio', False) != cfg.policy.vlm_termination_start_proprio):
+        raise ValueError('Existing output uses a different termination start-proprio contract')
     if (component == 'VSA' and source.get('vlm_termination_proprio_conditioning', 'none') !=
             cfg.policy.vlm_termination_proprio_conditioning):
         raise ValueError('Existing output uses different termination proprio conditioning; use a separate output run')

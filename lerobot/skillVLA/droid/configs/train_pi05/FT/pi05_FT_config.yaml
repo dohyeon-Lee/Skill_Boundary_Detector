@@ -1,0 +1,22 @@
+# Direct adaptation of pi05_droid, or replace pretrained_model with your PT save:
+# outputs_DROID/pi05_PT/<run>/checkpoints/100000/pretrained_model
+dataset: {name: coffee_making_noops, group: all}
+stage: ft
+pretrained_model: models/pi05_droid
+tokenizer: models/paligemma-3b-pt-224-tokenizer
+external_camera: exterior_1
+episode_ids: []                   # e.g. [0, 1] for two coffee demonstrations
+run_name: ""
+
+training:
+  normalization_stats: dataset    # dataset | pretrained; resume always keeps saved statistics
+  dataloader: {batch_size: 16, workers: 4}
+  optimizer: {base_lr: 2.5e-5}
+  gradient_checkpointing: false
+  schedule: {steps: 10000, lr_mode: warmup_constant, warmup_steps: 500, log_every: 100, save_every: 1000}
+  keep_checkpoints: 1
+  protect_checkpoints: [3000, 5000, 10000]
+
+logging:
+  wandb: {enable: true, project: DROID_pi05_FT}
+slurm: {cpus: 8, memory: 96G, time: '48:00:00'}

@@ -119,6 +119,21 @@ def test_droid_joint_start_proprio_and_eef_pose_have_independent_scales():
     torch.testing.assert_close(restored[SKILL_START_STATE_NORMALIZED], torch.zeros(1, 8))
 
 
+def test_integrated_term_past_starts_share_current_proprio_normalization():
+    from lerobot.policies.skillVLA.vlm_termination_supervision import PAST_START_STATE, PAST_START_STATE_NORMALIZED
+    past = torch.stack((torch.zeros(8), torch.full((8,), 5.))).unsqueeze(0)
+    batch = {SKILL_START_STATE: torch.full((1, 8), 10.), PAST_START_STATE: past}
+    normalizer = SkillExpertNormalizerProcessorStep(
+        features={'observation.state': PolicyFeature(type=FeatureType.STATE, shape=(8,))},
+        norm_map={FeatureType.STATE: NormalizationMode.QUANTILES},
+        stats={'observation.state': {'q01': torch.zeros(8), 'q99': torch.full((8,), 10.)}},
+    )
+    restored = skill_expert_transition_to_batch(normalizer(skill_expert_batch_to_transition(batch)))
+    torch.testing.assert_close(restored[SKILL_START_STATE_NORMALIZED], torch.ones(1, 8))
+    torch.testing.assert_close(restored[PAST_START_STATE_NORMALIZED], past / 5 - 1)
+    torch.testing.assert_close(restored[PAST_START_STATE], past)
+
+
 def test_joint_terminator_gets_a_separate_predictor_prompt() -> None:
     step = SkillVLAPrepareStateTokenizerProcessorStep(
         state_q01=[0.0, 0.0, 0.0],

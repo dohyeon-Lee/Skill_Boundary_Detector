@@ -105,3 +105,17 @@ def test_collision_never_overwrites_results(tmp_path):
     with pytest.raises(FileExistsError):
         organizer.organize(tmp_path, apply=True)
     assert source.is_dir() and target.is_dir()
+
+
+def test_backbone_output_uses_vsa_and_keeps_registry_resume(tmp_path):
+    from stage1_eval_config import _organized_output_dir, _output_family
+
+    assert _output_family([{"policy": {"skillvla_backbone": "groot_integrate"},
+                            "external_predictor_model": "pi05"}]) == "groot"
+    assert _output_family([{"policy": {}}]) == "pi05"
+    assert _organized_output_dir(tmp_path, "fresh", family="groot") == tmp_path / "groot/fresh"
+    target = tmp_path / "pi05/r5_th0.5/old"
+    target.mkdir(parents=True)
+    (tmp_path / "output_locations.json").write_text(json.dumps({
+        "version": 1, "locations": {"old_name": "pi05/r5_th0.5/old"}}))
+    assert _organized_output_dir(tmp_path, "old_name", family="pi05") == target

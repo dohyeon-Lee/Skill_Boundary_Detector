@@ -3,14 +3,15 @@
 # termbn_detach                       false              false
 # termbn_detach_topcrop1p1_gripaction   true               true
 # termbn_detach_gripaction             false              true
-# 현재 GR00T gated bridge 실험: top_crop=false / gripper_action=false.
+# 현재 시작 proprio 실험: top_crop=false / gripper_action=false / start_proprio=true.
+# start_proprio는 액션 미대체 전용. 액션 대체 실험 시에는 false로 설정.
 # 이름의 topcrop1p1 / gripaction은 자동 추가됨.
 # 데이터셋·transition randomization·기본 모델은 ../stage1_common_config.yaml에서 설정.
 stage1_common: true
 stage1_component: VSA
 
 run:
-  suffix: base_n17opt_bf16_heads4_ln
+  suffix: ""
 
 
 # Termination 전용 bottleneck (VLM과 같은 층수, 토큰 8개, 폭 256)
@@ -18,6 +19,7 @@ run:
 # 전용 분기만 학습하며, 본류와 gradient clipping도 분리.
 vlm_termination:
   enabled: true
+  start_proprio: true      # Term 전용 입력: jitter된 스킬 시작 proprio 8D. VLM/Expert에는 추가하지 않음.
   loss_weight: 1.0         # VLM에는 역전파하지 않음. 가중치는 폴더명에 자동 반영.
   target_sigma: 1.0
   positive_weight: 2.0
@@ -54,7 +56,7 @@ bspline:
 # 학습·저장
 training:
   keep_checkpoints: 1
-  protect_checkpoints: [50000, 100000]
+  protect_checkpoints: [50000, 100000, 150000]
 
   dataloader:
     batch_size: 16
@@ -74,7 +76,7 @@ training:
     vision: false
 
   schedule:
-    steps: 100000
+    steps: 150000
     lr_mode: warmup_constant
     warmup_steps: 1000
     log_every: 100

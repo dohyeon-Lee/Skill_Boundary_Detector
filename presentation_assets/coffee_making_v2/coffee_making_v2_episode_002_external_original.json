@@ -1,0 +1,24 @@
+{
+  "episode_index": 1,
+  "display_episode": 2,
+  "camera": "side_view_1_left",
+  "source": "/scratch2/mdorazi/Skill_Boundary_Detector/dataset_realworld/coffee_making_v2/success/lerobot/videos/observation.images.side_view_1_left/chunk-000/file-000.mp4",
+  "source_frame_range": [
+    946,
+    1658
+  ],
+  "frames": 712,
+  "fps": 15,
+  "width": 1280,
+  "height": 720,
+  "duration_seconds": 47.46666666666667,
+  "codec": "av1",
+  "reencoded": false,
+  "resized": false,
+  "annotated": false,
+  "first_last_rgb_sha256": [
+    "c954b2a5c5852ef7143bbd1cc6e5c42c634549aada4a94ffc2478b42d6b94e25",
+    "94317e1cbdd71e3886ae2a50b8989445498df0b131edaba9d53133d14ee30982"
+  ],
+  "sha256": "22569d05942ef0282e833a2bf769c47277a07e6cad9794b02be8013c1a216c4c"
+}

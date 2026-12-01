@@ -36,6 +36,19 @@ Expert에 현재 proprio를 직접 넣지 않으며, full-skill readout은 L9입
 별도의 termination reader는 각 VLM 층을 detach해서 읽는 18층 bottleneck으로,
 Action Expert에 연결되지 않고 gradient clipping도 본류와 분리됩니다.
 
+`vlm_termination.start_proprio: true`는 액션 미대체 모델에 스킬 시작 proprio
+8D를 추가합니다. π0.5, GR00T integrate/seperate 모두 지원하며, 전용 MLP의
+출력을 Term bottleneck의 초기 토큰에만 더합니다. VLM 입력·VSA bottleneck·
+Action Expert 입력은 바꾸지 않습니다. 결과물 이름에는 `_termstartproprio`가
+붙고, FT는 PT 체크포인트에 저장된 선택을 그대로 상속합니다.
+
+학습에서는 기존 transition randomization으로 선택한 스킬의 causal jitter
+시작 상태를 재사용합니다. 같은 프레임의 이전/현재 스킬 추가 조건은 각자
+자신의 시작 상태를 사용하며, 추가 샘플링은 VSA의 난수 순서를 바꾸지 않습니다.
+종료 정답은 jitter로 이동시키지 않고 원래 GT 종료 시점을 유지합니다.
+평가에서는 실제 스킬 전환 관측의 정규화된 proprio를 저장하고 다음 스킬까지
+고정합니다. 같은 코드가 다시 선택돼도 실제 전환이 승인되면 새로 저장합니다.
+
 `vlm_termination`은 loss weight 1, sigma 1, positive weight 2, 종료 후 10스텝을
 사용합니다. Skill transition randomization에 따른 현재/이전 스킬과 UV 처리는
 그대로 유지합니다. Termination loss는 action loss와 별도로 기록합니다.
@@ -55,7 +68,26 @@ cd lerobot/skillVLA/libero/configs/train_skillVLA/PT/VSA
 ./submit_train.sh
 # 기존 할당 사용: ./submit_train.sh --JOB_ID
 # 연세 서버 사용: ./submit_train.sh --yonsei
+# RunPod 내부에서 실행: ./submit_train.sh (서버 자동 감지, 로컬 백그라운드 작업)
+# 랩서버 → 새 RunPod 생성·전송·학습: ./submit_train.sh --runpod
+# 계획만 보기: ./submit_train.sh --runpod-plan
+# API 읽기 검증만: ./submit_train.sh --runpod-check
 ```
+
+RunPod의 GPU 종류·개수·템플릿·디스크는
+`skillVLA/servers/runpod.yaml`의 `gpu_type`, `gpu_count`, `template_id`, `disk_gb`로
+설정합니다. 기본은 과거 템플릿 `bdp37qb1ma`, B200 1개, 컨테이너 디스크 200GB이며
+별도 볼륨은 생성하지 않습니다. `--runpod_submit`도 같은 동작의 별칭입니다.
+기존 `setup_env.sh --runpod` 환경 설치 명령은 그대로 유지합니다.
+
+제출은 랩서버에서 백그라운드로 진행하며 `.cache/runpod_launches/<ID>/`에
+상태·로그를 저장합니다. HF 입력을 먼저 준비·검증한 뒤 GPU를 생성하고,
+Pod에서 환경 설치·다운로드·SHA-256 검증 후 기존 학습 스크립트를 실행합니다.
+원본 HF 파일을 재사용하고, 없는 입력은 비공개 데이터 저장소에만 올립니다.
+학습 YAML은 제출 시 고정되며, Pod GPU 개수에 맞춰 원격 복사본의 학습 GPU 수를
+맞춥니다. 이후 원본 YAML을 고쳐도 실행 중인 학습은 바뀌지 않습니다.
+Pod 생성 응답이 유실되면 같은 이름을 조회하고, 새 Pod를 중복 생성하지 않습니다.
+학습 제출 후 Pod는 유지됩니다. RunPod Desk에서 진행상황과 중단을 관리합니다.
 
 `training.gradient_checkpointing`에서 LLM(`vlm`), Vision(`vision`),
 Action Expert(`action_expert`), Skill planner(`skill_planner`)를 각각 지정합니다.

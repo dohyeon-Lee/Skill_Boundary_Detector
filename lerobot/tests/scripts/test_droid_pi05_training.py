@@ -1,0 +1,153 @@
+"""DROID pi05 plans/processors and resume without model allocation or Slurm."""
+import copy
+import hashlib
+import json
+from pathlib import Path
+import runpy
+import sys
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+import torch
+import yaml
+
+from test_droid_realworld import source, realworld
+
+ROOT = Path(__file__).resolve().parents[3]
+BASE = ROOT / 'lerobot/skillVLA/droid/configs/train_pi05'
+M = runpy.run_path(str(BASE / 'PT/src/train_pi05_config.py'))
+
+
+@pytest.fixture
+def prepared(source, tmp_path):
+    cfg, _ = source
+    cfg['action_mode'] = 'joint_velocity'
+    info, selected, excluded, hashes = realworld.discover(cfg)
+    converted = realworld.convert(cfg, info, selected, excluded, hashes)
+    config = M['load_config'](BASE / 'PT/pi05_PT_config.yaml')
+    config.update(project_root=str(tmp_path), dataset_root=str(converted.parent),
+        source_dataset=converted.name, target_dataset=converted.name + '_joint_velocity',
+        outputs_root='outputs_DROID', pretrained_model=str(ROOT / 'models/pi05_droid'),
+        tokenizer=str(ROOT / 'models/paligemma-3b-pt-224-tokenizer'))
+    config['idle_filter'].update(PT_PI05=False, FT_PI05=False)
+    config['training']['dataloader']['workers'] = 0
+    config['droid_dataset']['group'] = 'all'
+    return config, M['resolve'](config)
+
+
+def test_default_pt_ft_follow_active_global_selection():
+    for stage, total in [('PT', 100000), ('FT', 10000)]:
+        cfg = M['load_config'](BASE / stage / f'pi05_{stage}_config.yaml')
+        plan = M['resolve'](cfg)
+        assert plan['stage'] == stage.lower() and plan['steps'] == total
+        assert plan['pretrained_model'].endswith('/models/pi05_droid')
+        assert (plan['chunk_size'], plan['n_action_steps'], plan['fps']) == (15, 8, 15)
+        assert plan['idle_filter']['stage'] == stage + '_PI05'
+        assert not plan['missing_prerequisites']
+
+
+def test_enabled_external_relative_actions_cannot_be_silently_dropped():
+    from lerobot.policies.pi05.configuration_pi05 import PI05Config
+    with pytest.raises(ValueError, match='relative_actions'):
+        PI05Config._migrate_legacy_config({'use_relative_actions': True})
+
+
+def test_build_uses_velocity_8d_and_masked_third_camera(prepared):
+    cfg, plan = prepared
+    train = M['build_train_config'](cfg, plan)
+    assert train.policy.type == 'pi05' and not train.policy.use_peft
+    assert train.policy.proprio_grounding == 'none' and not train.policy.use_relative_actions
+    assert train.policy.chunk_size == 15 and train.policy.n_action_steps == 8
+    assert train.policy.input_features['observation.state'].shape == (8,)
+    assert train.policy.output_features['action'].shape == (8,)
+    assert len(train.policy.image_features) == 3
+    assert len(train.rename_map) == 2
+    assert not any([train.policy.freeze_action_expert, train.policy.freeze_vision_encoder, train.policy.freeze_language_model])
+    assert train.dataset.episodes is None and train.dataloader_multiprocessing_context == 'spawn'
+    assert train.save_steps == list(range(10000, 100001, 10000))
+    from lerobot.policies.pi05.modeling_pi05 import PI05Policy
+    fake = SimpleNamespace(config=train.policy, parameters=lambda: iter([torch.zeros(1)]))
+    images, masks = PI05Policy._preprocess_images(fake, {
+        'observation.images.base_0_rgb': torch.zeros(2, 3, 32, 32),
+        'observation.images.left_wrist_0_rgb': torch.ones(2, 3, 32, 32)})
+    assert [image.shape for image in images] == [torch.Size([2, 3, 224, 224])] * 3
+    assert [mask.all().item() for mask in masks] == [True, True, False]
+
+
+def test_episode_selection_is_separate_and_missing_camera_fails(prepared):
+    cfg, plan = prepared
+    cfg['episode_ids'] = [1]
+    chosen = M['resolve'](cfg)
+    assert chosen['episode_ids'] == [1] and chosen['output'] != plan['output']
+    view = M['prepare_training_view'](chosen)
+    stats = json.loads((view / 'meta/stats.json').read_text())
+    assert stats['action']['count'] == [4]
+    assert stats['observation.state']['count'] == [4]
+    assert (view / 'videos').is_symlink()
+    cfg['episode_ids'] = [2]
+    with pytest.raises(ValueError, match='missing converted episode'): M['resolve'](cfg)
+    cfg['episode_ids'] = []; cfg['external_camera'] = 'exterior_2'
+    with pytest.raises(ValueError, match='cameras'): M['resolve'](cfg)
+
+
+def test_bare_official_checkpoint_cannot_invent_pretrained_stats(prepared):
+    cfg, _ = prepared
+    cfg['training']['normalization_stats'] = 'pretrained'
+    with pytest.raises(ValueError, match='normalization'): M['resolve'](cfg)
+
+
+def test_portable_idle_cache_does_not_need_original_raw_h5_on_yonsei(prepared, monkeypatch):
+    cfg, _ = prepared
+    cfg['idle_filter']['PT_PI05'] = True
+    plan = M['resolve'](cfg)
+    # Fixture episodes are intentionally shorter than the official 16-frame
+    # minimum; supply a nonempty reference mask to exercise portable transport.
+    adapter_path = M['CONFIGS'] / 'src/training_filter.py'
+    original = runpy.run_path
+    def load(path, *a, **k):
+        if Path(path) == adapter_path:
+            return {'raw_episode_mask': lambda _r, ep: np.ones(5 if ep == 0 else 4, bool)}
+        return original(path, *a, **k)
+    monkeypatch.setattr(runpy, 'run_path', load)
+    M['prepare_inputs'](plan)
+    path = Path(plan['nonidle_cache_path']); before = path.read_bytes()
+    M['prepare_inputs'](plan)
+    assert path.read_bytes() == before
+    train = M['build_train_config'](cfg, plan)
+    assert train.droid_idle_filter['nonidle_cache_sha256'] == hashlib.sha256(before).hexdigest()
+    from datasets import Dataset
+    dataset = SimpleNamespace(root=plan['source_dataset'], meta=SimpleNamespace(info={}),
+        hf_dataset=Dataset.from_dict({'episode_index': [0]*5+[1]*4, 'frame_index': [0,1,2,3,4,0,1,2,3]}))
+    class Wrapped:
+        root=dataset.root; meta=dataset.meta; hf_dataset=dataset.hf_dataset
+        def __len__(self): return 9
+    adapter = original(str(adapter_path))
+    assert adapter['dataset_mask'](Wrapped(), train.droid_idle_filter, 'PT_PI05').all()
+
+
+def test_realworld_idle_uses_preserved_derived_commands(prepared):
+    _, plan = prepared
+    adapter = runpy.run_path(str(M['CONFIGS'] / 'src/training_filter.py'))
+    mask = adapter['raw_episode_mask'](plan['source_dataset'], 0)
+    assert mask.shape == (5,) and mask.dtype == np.bool_
+    assert not mask.any()  # official minimum active run is 16 frames
+
+
+def test_resume_retains_optimizer_scheduler_and_wandb(prepared, monkeypatch, tmp_path):
+    cfg, plan = prepared
+    desired = M['build_train_config'](cfg, plan)
+    saved = copy.deepcopy(desired)
+    from lerobot.optim.optimizers import AdamWConfig
+    saved.optimizer = AdamWConfig(lr=1.23e-5)
+    saved.scheduler = saved.policy.get_scheduler_preset()
+    saved.wandb.run_id = 'same-history'
+    saved.normalization_stats = 'ft'
+    desired.policy.optimizer_lr = 9e-5
+    from lerobot.configs.train import TrainPipelineConfig
+    monkeypatch.setattr(TrainPipelineConfig, 'from_pretrained', lambda *_a, **_k: saved)
+    resumed = M['resume_config'](desired, tmp_path / 'train_config.json')
+    assert resumed.resume and resumed.optimizer.lr == 1.23e-5
+    assert resumed.scheduler is saved.scheduler and resumed.wandb.run_id == 'same-history'
+    changed = copy.deepcopy(desired); changed.rename_map = {}
+    with pytest.raises(ValueError, match='camera selection'): M['resume_config'](changed, tmp_path / 'train_config.json')

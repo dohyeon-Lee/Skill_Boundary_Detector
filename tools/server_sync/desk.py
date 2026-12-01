@@ -17,7 +17,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.error import HTTPError
-from urllib.parse import urlsplit, unquote, quote
+from urllib.parse import urlsplit, unquote, quote, parse_qs
 from urllib.request import Request, urlopen
 
 from hf_server import HFBackend, HFHandler, HFTransfers, SYNC
@@ -193,6 +193,10 @@ class DeskHandler(HFHandler):
             if method == "do_GET":
                 if path == "/api/state":
                     return self._reply(200, {**monitor.snapshot(), "token": self.server.token})
+                if path == "/api/catalog":
+                    query = parse_qs(urlsplit(self.path).query)
+                    return self._reply(200, monitor.catalog(query.get("cloud", ["SECURE"])[0],
+                        int(query.get("count", ["1"])[0]), force=query.get("refresh") == ["1"]))
                 match = re.fullmatch(r"/api/chart/([0-9a-f]{64})", path)
                 if match:
                     chart = monitor.folder / "charts" / (match[1] + ".png")

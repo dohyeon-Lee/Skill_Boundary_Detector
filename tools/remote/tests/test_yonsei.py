@@ -62,6 +62,42 @@ def test_droid_dp_uses_its_own_resolver_and_uppercase_stage():
     assert extra == ['--stage', 'DP']
 
 
+@pytest.mark.parametrize('stage', ['PT', 'FT'])
+def test_droid_pi05_uses_shared_droid_resolver(stage):
+    script = M.ROOT / f'lerobot/skillVLA/droid/configs/train_pi05/{stage}/submit_train.sh'
+    config, resolver, extra = M.config_and_resolver(script, [], {})
+    assert config == script.parent / f'pi05_{stage}_config.yaml'
+    assert resolver == script.parent.parent / 'PT/src/train_pi05_config.py'
+    assert extra == []
+
+
+@pytest.mark.parametrize('selector', ['normalization_stats', 'pca_scope'])
+def test_dataset_normalization_selector_is_not_a_dataset_upload(tmp_path, selector):
+    (tmp_path / 'dataset').mkdir()
+    config = tmp_path / 'config.yaml'
+    config.write_text(yaml.safe_dump({selector: 'dataset'}))
+    assert not M.configured_file_inputs(config, tmp_path)
+
+
+def test_dp_eval_file_payload_stages_dataset_and_checkpoint(tmp_path, monkeypatch):
+    script = tmp_path / 'lerobot/skillVLA/droid/configs/train_skills/DP/eval/submit_eval.sh'
+    script.parent.mkdir(parents=True)
+    config, resolver = script.with_name('eval_config.yaml'), script.with_name('config.py')
+    config.write_text('{}'); resolver.write_text('')
+    dataset = tmp_path / 'dataset_DROID/coffee_joint_velocity'
+    model = tmp_path / 'outputs_DROID/DP/coffee/checkpoints/100000/pretrained_model'
+    dataset.mkdir(parents=True); model.mkdir(parents=True)
+    payload = tmp_path / '.cache/dp_eval_settings/recipe.json'
+    payload.parent.mkdir(parents=True)
+    payload.write_text(json.dumps({'source_manifest': {'dataset_dir': str(dataset)},
+                                   'policy_checkpoint_override': str(model)}))
+    monkeypatch.setattr(M, 'config_and_resolver', lambda *a: (config, resolver, []))
+    monkeypatch.setattr(M, 'run', lambda *a, **k: subprocess.CompletedProcess([], 0,
+        stdout='export DP_ABLATION_SETTINGS_FILE=' + str(payload) + '\n'))
+    _, settings = M.resolve_settings(script, [], {}, tmp_path)
+    assert set(M.input_paths(settings, tmp_path)) == {dataset, model}
+
+
 def test_droid_preparation_uses_cpu_resolver_with_explicit_source_and_workers():
     script = M.ROOT / 'lerobot/skillVLA/droid/configs/generate_training_dataset/download_dataset/prepare_dataset.sh'
     args = ['--download', '--dataset', 'coffee_making', '--workers', '16']
@@ -342,8 +378,8 @@ def test_source_helpers_keep_arguments_and_do_not_dispatch(tmp_path):
     assert result.stdout.splitlines()==['--yonsei','value']
 
 
-@pytest.mark.parametrize('training', [False, True])
-def test_real_staging_and_detached_runner_with_fake_transport(tmp_path,monkeypatch,training):
+@pytest.mark.parametrize('training,monitoring_failure', [(False, False), (True, False), (True, True)])
+def test_real_staging_and_detached_runner_with_fake_transport(tmp_path,monkeypatch,training,monitoring_failure,capsys):
     root=tmp_path/'source';root.mkdir()
     remote=tmp_path/'remote';remote.mkdir()
     (remote/'.venv').symlink_to(sys.prefix,target_is_directory=True)
@@ -367,7 +403,11 @@ def test_real_staging_and_detached_runner_with_fake_transport(tmp_path,monkeypat
     monkeypatch.setattr(M,'resolve_settings',lambda *a:(config,{'dataset_dir':str(data.parent)}))
     from tools.remote import desk
     watchers=[]
-    monkeypatch.setattr(desk,'ensure_daemon',lambda root:watchers.append(root))
+    def monitor(root):
+        watchers.append(root)
+        if monitoring_failure:
+            raise OSError(28, 'No space left on device')
+    monkeypatch.setattr(desk,'ensure_daemon',monitor)
     calls=[]
     def rpc(host,base,action,**values):
         calls.append(action)
@@ -380,6 +420,20 @@ def test_real_staging_and_detached_runner_with_fake_transport(tmp_path,monkeypat
     monkeypatch.setattr(M,'rpc',rpc);monkeypatch.setattr(M,'transfer',transfer)
     monkeypatch.chdir(root)
     assert M.launch(script,['--yonsei','a b','$(not a command)'],root,env={})==0
+    if monitoring_failure:
+        output=capsys.readouterr()
+        assert 'Yonsei launch:' in output.out and 'Do not resubmit' in output.err
+        assert 'already started' in output.err
+        # The detached child is real, but the monitor failed before status polling.
+        import time
+        for _ in range(100):
+            reports=list(remote.glob('.cache/yonsei_launches/*/status.json'))
+            try:
+                state=json.loads(reports[0].read_text()).get('state') if reports else None
+            except json.JSONDecodeError:
+                state=None  # The detached child may currently be writing it.
+            if state=='COMPLETED':break
+            time.sleep(.02)
     audit=next((root/'.cache/yonsei_launches').iterdir())
     manifest=json.loads((audit/'launch.json').read_text())
     work=Path(manifest['project']).parent
@@ -395,6 +449,7 @@ def test_real_staging_and_detached_runner_with_fake_transport(tmp_path,monkeypat
     assert (Path(manifest['project'])/dep/'__init__.py').read_text()=='FROZEN_CODE=True\n'
     assert (Path(manifest['project'])/dep/'init_files/fixture.pt').read_bytes()==b'runtime states'
     assert 'start' in calls
+    assert calls.count('start') == 1
     assert watchers == ([root] if training else [])
     if training:
         assert manifest['evaluation'] is None

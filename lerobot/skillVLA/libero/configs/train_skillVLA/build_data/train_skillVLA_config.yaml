@@ -4,7 +4,7 @@
 # Source
 # Keep corrected PT/FT builds and their _work caches separate from old data.
 skillvla_dataset_root: skillvla
-source_dataset: libero_10_full_5
+source_dataset: libero_10_full_3
 
 # 이 항목과 아래 PCA를 조합해 빌드. YAML을 따로 복제할 필요 없음.
 # ft: PT에서 계산한 SBD 평균 임계값 사용.

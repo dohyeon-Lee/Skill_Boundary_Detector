@@ -2,6 +2,23 @@
 from pathlib import Path
 
 
+def source_definition(registry, name, parents=()):
+    """Filtered conversions inherit source metadata without YAML duplication."""
+    if not isinstance(name, str) or not isinstance(registry, dict) or name not in registry:
+        raise ValueError(f'Unknown DROID dataset: {name}')
+    if name in parents:
+        raise ValueError(f'Circular DROID filtered_from: {" -> ".join((*parents, name))}')
+    item = registry[name]
+    if not isinstance(item, dict):
+        raise ValueError(f'DROID dataset {name} must be a mapping')
+    if 'filtered_from' not in item:
+        return dict(item)
+    base = source_definition(registry, item['filtered_from'], (*parents, name))
+    return {**base, **item,
+            'converted_dataset': item.get('converted_dataset', name),
+            'training_dataset': item.get('training_dataset', name + '_joint_velocity')}
+
+
 def configure(config):
     config = dict(config)
     selected = config.get('droid_dataset')
@@ -16,9 +33,7 @@ def configure(config):
         name = selected
         registry = config.get('droid_datasets', {})
     if name is not None:  # Old frozen configs remain self-contained.
-        if not isinstance(name, str) or not isinstance(registry, dict) or name not in registry:
-            raise ValueError(f'Unknown DROID dataset: {name}')
-        item = registry[name]
+        item = source_definition(registry, name)
         required = {'raw_root', 'calibration_root', 'converted_dataset', 'training_dataset'}
         if not isinstance(item, dict) or required - set(item):
             raise ValueError(f'DROID dataset {name} requires {sorted(required)}')
@@ -31,7 +46,7 @@ def configure(config):
                 raise ValueError(f'DROID dataset {name}: {key} must be a nonempty path')
         for key in ('raw_root', 'calibration_root', 'annotations_path'):
             config.setdefault(key, item.get(key, ''))
-        for key in ('source_format', 'hf_source', 'recorded_action_space', 'camera_mapping'):
+        for key in ('source_format', 'hf_source', 'recorded_action_space', 'camera_mapping', 'filtered_from', 'success_only'):
             if key in item:
                 config.setdefault(key, item[key])
         config.setdefault('source_dataset', item['converted_dataset'])

@@ -7,7 +7,7 @@ visualize:
   samples: 5
   sampling: first
   seed: 42
-  cameras: [observation.images.image, observation.images.wrist_image, observation.images.image2]
+  cameras: [observation.images.image, observation.images.wrist_image]  # coffee: exterior_1 + wrist
   output: outputs/{source_dataset}/index.html
   force: false
   ffmpeg: auto

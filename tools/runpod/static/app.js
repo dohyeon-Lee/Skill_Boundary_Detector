@@ -1,5 +1,6 @@
 "use strict";
 let token = "", state = null, busy = false, configured = false, podRenderKey = "";
+let catalogBusy = false, catalogLoaded = "", catalogLoadedAt = 0;
 const stopping = new Set();
 const disclosureStorage = "sbd.runpod.disclosures.v1";
 const disclosures = (() => {
@@ -60,6 +61,33 @@ async function api(path, body) {
   const value = await response.json();
   if (!response.ok) throw new Error(value.error || `HTTP ${response.status}`);
   return value;
+}
+async function loadCatalog(force = false) {
+  if (catalogBusy || !$("gpu-catalog").open) return;
+  const cloud = $("catalog-cloud").value, count = Number($("catalog-count").value), key = `${cloud}:${count}`;
+  if (!force && catalogLoaded === key && Date.now() - catalogLoadedAt < 60000) return;
+  catalogBusy = true;
+  $("catalog-refresh").disabled = true;
+  $("catalog-status").textContent = "GPU 재고 조회 중…";
+  try {
+    const value = await api(`catalog?cloud=${encodeURIComponent(cloud)}&count=${count}${force ? "&refresh=1" : ""}`);
+    const fragment = document.createDocumentFragment();
+    const labels = {NONE:"재고 없음", LOW:"적음", MEDIUM:"보통", HIGH:"많음", AVAILABLE:"사용 가능", UNKNOWN:"확인 불가"};
+    for (const gpu of value.gpus) {
+      const row = el("tr");
+      row.append(el("td", gpu.name || gpu.id), el("td", gpu.memory_gb == null ? "—" : `${gpu.memory_gb} GB`),
+        el("td", labels[gpu.availability] || gpu.availability),
+        el("td", gpu.hourly_price == null ? "—" : `${money(gpu.hourly_price * count)} (${count} GPU)`));
+      fragment.append(row);
+    }
+    $("catalog-rows").replaceChildren(fragment);
+    $("catalog-status").textContent = value.error || `${value.gpus.length}개 GPU 종류 · 확인 ${when(value.updated_at)}`;
+    if (!value.stale) { catalogLoaded = key; catalogLoadedAt = Date.now(); }
+  } catch (error) { $("catalog-status").textContent = error.message; }
+  finally {
+    catalogBusy = false; $("catalog-refresh").disabled = false;
+    if (`${$("catalog-cloud").value}:${$("catalog-count").value}` !== key) loadCatalog();
+  }
 }
 const labels = {RUNNING:"실행 중", EXITED:"중단됨", STOPPED:"중단됨", TERMINATED:"종료됨", DELETED:"삭제됨", STOP_REQUESTED:"중단 확인 중", STARTING:"시작 중", PROVISIONING:"준비 중", running:"실행 중", pending:"대기 중", done:"완료", failed:"실패", stopped:"중단됨", pod_stopped:"Pod 종료", cancelled:"취소", final:"최종 결과", partial:"부분 결과", unverified:"완료 상태 미확인"};
 function badge(value) { return el("span", labels[value] || value, `badge ${String(value).toLowerCase()}`); }
@@ -252,9 +280,13 @@ $("settings-form").addEventListener("submit", async event => {
 $("search").addEventListener("input", () => { if (state) render(); });
 $("expand-all").addEventListener("click", () => setAllDisclosures(true));
 $("collapse-all").addEventListener("click", () => setAllDisclosures(false));
-for (const [id, key, open] of [["overview", "overview", true], ["settings", "settings", false], ["pod-list", "pods", true], ["help", "help", false]]) {
+for (const [id, key, open] of [["overview", "overview", true], ["settings", "settings", false], ["gpu-catalog", "gpu-catalog", false], ["pod-list", "pods", true], ["help", "help", false]]) {
   bindDisclosure($(id), key, open);
 }
+$("gpu-catalog").addEventListener("toggle", () => loadCatalog());
+$("catalog-refresh").addEventListener("click", () => loadCatalog(true));
+for (const id of ["catalog-cloud", "catalog-count"]) $(id).addEventListener("change", () => loadCatalog());
+loadCatalog();
 const storagePanel = document.querySelector(".storage-panel");
 if (storagePanel) {
   const storage = fold("storage", "서버 용량", "storage-toggle");

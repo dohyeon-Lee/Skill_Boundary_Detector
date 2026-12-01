@@ -1,0 +1,59 @@
+# Gated bridge PT40k, full-skill original proprio8.
+model_defaults:
+  focus_source: predictor
+  pose_source: auto
+  expert_xyz_source: auto
+models:
+- label: groot_integrate_gatedbridge_proprio8_40k
+  model_dir: bs16_libero_90_full_full_FSQ333_contrastive_2000_pt_grounded_UV_Bspline_denoising_dualbottleneck_groot_integrate_termbn_detach_vlmtermGT_k10_s1_pw2_w1_vlast9_base_n17opt_bf16_heads4_ln_uvffn_aligned1_gatedbridge_h8_g0p01_proprio8
+  checkpoint: '040000'
+  external_predictor_model: bs16_FSQ333_contrastive_2000_pt_grounded_libero_90_full_full_predictor_uv_fullvlm_mode2_uvclip
+  external_predictor_checkpoint: '100000'
+  skill_source: external
+  advance_mode: own
+  end_mode: termination
+output_name: pt_groot_integrate_gatedbridge_proprio8_40k_Predpi05PT100k_3eps_th05_r5
+resume: false
+target_task: libero_90
+gt_dataset:
+  skillvla_root: skillvla
+  source: libero_90_full_full
+  run: FSQ333_contrastive_2000_pt_grounded
+task_ids: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+n_episodes: 3
+oracle:
+  episode_exact: true
+  repeat_episodes: true
+  broadcast_single_episode: false
+eval_num_gpus: 4
+eval_max_workers_per_gpu: 1
+eval_batch_size: 1
+max_parallel_tasks: 1
+n_action_steps: 5
+terminator:
+  end_mode: termination
+  end_threshold: 0.5
+  gt_termination_min_fraction: 0.0
+  immediate_replan_on_skill_end: true
+  min_skill_steps: 0
+  reject_same_skill_transition: false
+  max_skill_length: 200
+video:
+  raw: true
+  record_skill_transitions: true
+  fullskill_overlay: true
+  max_per_task: 3
+  frame_stride: 4
+  fps: 10
+  skill_videos: true
+  grid_columns: 1
+skill_html: true
+skill_html_train_samples: 3
+logging:
+  wandb:
+    enable: true
+    project: VLA_stage1_eval
+slurm:
+  cpus: 16
+  memory: 128G
+  time: '3:00:00'

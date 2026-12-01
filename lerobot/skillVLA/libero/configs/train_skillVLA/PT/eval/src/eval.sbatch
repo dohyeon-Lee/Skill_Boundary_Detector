@@ -6,8 +6,8 @@
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=64G
 #SBATCH --time=4:00:00
-#SBATCH --output=logs/%x_%j.out
-#SBATCH --error=logs/%x_%j.err
+#SBATCH --output=support/logs/%x_%j.out
+#SBATCH --error=support/logs/%x_%j.err
 set -euo pipefail
 
 SUBMIT_DIR="${STAGE1_EVAL_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
@@ -118,7 +118,7 @@ if [ ! -d "${LIBERO_BENCHMARK_ROOT}/init_files" ]; then
   echo "LIBERO init_files not found: ${LIBERO_BENCHMARK_ROOT}/init_files" >&2
   exit 1
 fi
-mkdir -p "${LIBERO_LOCAL_CONFIG_DIR}" logs "${STAGE1_EVAL_WORK_DIR:-${SUBMIT_DIR}}/logs"
+mkdir -p "${LIBERO_LOCAL_CONFIG_DIR}" support/logs "${STAGE1_EVAL_WORK_DIR:-${SUBMIT_DIR}}/support/logs"
 cat > "${LIBERO_LOCAL_CONFIG_DIR}/config.yaml" <<EOF
 benchmark_root: ${LIBERO_BENCHMARK_ROOT}
 bddl_files: ${LIBERO_BENCHMARK_ROOT}/bddl_files
@@ -129,7 +129,7 @@ EOF
 export LIBERO_CONFIG_PATH="${LIBERO_LOCAL_CONFIG_DIR}"
 
 else
-  mkdir -p logs "${STAGE1_EVAL_WORK_DIR:-${SUBMIT_DIR}}/logs"
+  mkdir -p support/logs "${STAGE1_EVAL_WORK_DIR:-${SUBMIT_DIR}}/support/logs"
 fi
 
 for artifact in "${POLICY_PATH}" "${SKILL_DATASET_DIR}" "${DINO_MODEL_PATH}"; do
@@ -235,7 +235,7 @@ if [ -n "${SBD_LOCAL_JOB_ID:-${SLURM_JOB_ID:-}}" ]; then
 fi
 for row in "${LOCAL_WORKER_ROWS[@]}"; do
   IFS=$'\t' read -r worker_index worker_task_ids worker_tag worker_panel_indices <<< "${row}"
-  log_prefix="${STAGE1_EVAL_WORK_DIR:-${SUBMIT_DIR}}/logs/${EVAL_EXECUTION_ID}_${GPU_GROUP_INDEX}_${worker_tag}"
+  log_prefix="${STAGE1_EVAL_WORK_DIR:-${SUBMIT_DIR}}/support/logs/${EVAL_EXECUTION_ID}_${GPU_GROUP_INDEX}_${worker_tag}"
   ready_marker="${SLURM_TMPDIR:-/tmp}/s1eval_${EVAL_MARKER_ID}_${worker_tag}.ready"
   cuda_marker="${SLURM_TMPDIR:-/tmp}/s1eval_${EVAL_MARKER_ID}_${worker_tag}.cuda_failed"
   rm -f "${ready_marker}" "${cuda_marker}"

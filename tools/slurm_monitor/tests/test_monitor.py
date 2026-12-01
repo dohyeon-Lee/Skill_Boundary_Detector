@@ -63,6 +63,41 @@ def only(m):
     return next(iter(m.jobs))
 
 
+def test_terminal_evaluation_reuses_unchanged_saved_counters(monitor, monkeypatch):
+    previous = {**job('COMPLETED'), 'ended_at': '2026-10-24T13:00:00',
+                'evaluation_progress': {'phase': 'final', 'percent': 100}}
+    monkeypatch.setattr(monitor.evaluations, 'enrich',
+                        lambda row: pytest.fail('Ended counters were rescanned'))
+    assert monitor.evaluation_status(dict(previous), previous) == {
+        'evaluation_progress': previous['evaluation_progress']}
+
+
+def test_slow_training_enrichment_does_not_block_snapshot(monitor, monkeypatch):
+    import training
+    row = {**job(), 'kind': 'training', 'run_id': 'test', 'job_name': 'train'}
+    monkeypatch.setattr(training, 'collect', lambda *args: {'training:test': dict(row)})
+    entered, release, answered = threading.Event(), threading.Event(), threading.Event()
+    def slow(value):
+        if value.get('kind') == 'training':
+            entered.set()
+            assert release.wait(5)
+        return {}
+    monkeypatch.setattr(monitor.evaluations, 'enrich', slow)
+    worker = threading.Thread(target=monitor.poll)
+    worker.start()
+    snapshot = None
+    try:
+        assert entered.wait(2)
+        snapshot = threading.Thread(target=lambda: (monitor.snapshot(), answered.set()))
+        snapshot.start()
+        assert answered.wait(1), 'Filesystem reads held the HTTP snapshot lock'
+    finally:
+        release.set()
+        worker.join(5)
+        if snapshot:
+            snapshot.join(5)
+
+
 def test_new_allocations_default_to_saved_failure_policy_and_automatic_delivery(tmp_path, monitor):
     fake = FakeSlurm()
     fake.rows = [job("PENDING", "124")]

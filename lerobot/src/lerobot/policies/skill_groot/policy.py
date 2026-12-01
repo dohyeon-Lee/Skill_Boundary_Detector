@@ -119,6 +119,8 @@ class GrootSkillExpertPolicy(SkillExpertPolicy):
                         raise ValueError(f"GR00T {key} mismatch; inherit the checkpoint's bridge contract")
             if config is not None and source.get("vlm_termination_proprio_conditioning", "none") != config.vlm_termination_proprio_conditioning:
                 raise ValueError("GR00T termination proprio conditioning mismatch; use the checkpoint's saved architecture")
+            if config is not None and source.get("vlm_termination_start_proprio", False) != config.vlm_termination_start_proprio:
+                raise ValueError("GR00T termination start-proprio mismatch; inherit the saved architecture")
             return PreTrainedPolicy.from_pretrained.__func__(cls, pretrained_name_or_path, config=config, strict=True, **kwargs)
         if config is None:
             raise ValueError("Initializing from GR00T base requires a SkillExpertConfig")
@@ -134,6 +136,7 @@ class GrootSkillExpertPolicy(SkillExpertPolicy):
         return super()._load_as_safetensor(model, model_file, "cpu", strict)
 
     def _inputs(self, batch):
+        self._prepare_termination_start(batch)
         images = [batch[key] for key in self.config.skill_image_keys]
         images = [x.permute(0, 3, 1, 2) if x.shape[-1] == 3 else x for x in images]
         # skill_code is the dataset's coherent post-randomization selection;
@@ -306,6 +309,8 @@ class GrootSkillExpertPolicy(SkillExpertPolicy):
         if batch_indices is not None:
             images = [image[batch_indices] for image in images]
             state, code, uv = state[batch_indices], code[batch_indices], uv[batch_indices]
+            if self.config.vlm_termination_start_proprio:
+                self.model._termination_start_state = self.model._termination_start_state[batch_indices]
         banks, uv = self.model.observe(images, code, uv, state)
         state_token, _ = self.model.state_token(state)
         plan = torch.randn(state.shape[0], self.config.bspline_tokens,

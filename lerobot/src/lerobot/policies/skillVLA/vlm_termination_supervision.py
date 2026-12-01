@@ -11,7 +11,11 @@ PAST_UV = "vlm_termination_past_uv"
 PAST_UV_VALID = "vlm_termination_past_uv_valid"
 PAST_TERMINAL = "vlm_termination_past_terminal"
 PAST_DISTANCE = "vlm_termination_past_distance"
-KEYS = (DISTANCE, TERMINAL, PAST_CODES, PAST_VALID, PAST_UV, PAST_UV_VALID, PAST_TERMINAL, PAST_DISTANCE)
+PAST_START_STATE = "vlm_termination_past_start_state"
+PAST_START_STATE_NORMALIZED = "vlm_termination_past_start_state_normalized"
+PAST_START_FRAME = "vlm_termination_past_start_frame"
+KEYS = (DISTANCE, TERMINAL, PAST_CODES, PAST_VALID, PAST_UV, PAST_UV_VALID, PAST_TERMINAL, PAST_DISTANCE,
+        PAST_START_STATE, PAST_START_STATE_NORMALIZED, PAST_START_FRAME)
 
 
 def termination_conditions(frame, selected, starts, lengths, codes, steps, *, episode_length):

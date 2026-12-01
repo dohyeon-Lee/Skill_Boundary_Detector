@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #SBATCH --job-name=S1xyz
-#SBATCH --output=logs/%x_%j.out
-#SBATCH --error=logs/%x_%j.err
+#SBATCH --output=support/logs/%x_%j.out
+#SBATCH --error=support/logs/%x_%j.err
 #SBATCH --requeue
 set -euo pipefail
 

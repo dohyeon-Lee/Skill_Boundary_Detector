@@ -122,6 +122,7 @@ class HubSource:
         if not verified_file(partial, entry):
             raise ValueError(f'HF file failed size/checksum verification: {partial}')
         partial.replace(target)
+        print(f'HF file verified: {entry["relative_path"]} ({entry["size"]} bytes)', flush=True)
 
     def download(self, root, workers=4):
         root = Path(root).resolve()
@@ -140,6 +141,9 @@ class HubSource:
                 raise OSError(errno.ENOSPC, 'Insufficient space for HF source; no download was started')
             root.mkdir(exist_ok=True)
             atomic_json(request, {key: manifest[key] for key in ['repo', 'path', 'requested_revision', 'revision']})
+            print(f'HF download: {len(manifest["files"])} files / '
+                  f'{sum(entry["size"] for entry in manifest["files"])} bytes; '
+                  'verified existing files are reused and partials resumed.', flush=True)
             with ThreadPoolExecutor(max_workers=workers) as pool:
                 list(pool.map(lambda entry: self.download_file(root, manifest['revision'], entry), manifest['files']))
             atomic_json(root / 'hf_download_manifest.json', {**manifest, 'verified': True})

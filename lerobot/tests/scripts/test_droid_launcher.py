@@ -90,7 +90,7 @@ def test_cpu_dispatch_freezes_config_and_uses_original_worker(tmp_path, monkeypa
 def test_dry_run_validates_but_does_not_submit_or_create_capsule(tmp_path, monkeypatch):
     cfg = config(tmp_path)
     monkeypatch.setattr(launcher, 'ROOT', tmp_path)
-    monkeypatch.setattr(launcher, 'load_settings', lambda _: cfg)
+    monkeypatch.setattr(launcher, 'load_configuration', lambda _: cfg)
     submitted, commands = [], []
     allocation = {'NumCPUs': '64', 'NodeList': 'node200', 'SubmitTime': 'identity'}
     monkeypatch.setattr(launcher, 'shared_runner', lambda: {
@@ -154,7 +154,11 @@ def test_yonsei_queue_requests_cpu_only_and_freezes_source(tmp_path, monkeypatch
     args = launcher.arguments(['--download', '--workers', '16'])
     plan = launcher.build_plan(args, cfg)
     commands = []
+    events = []
+    monkeypatch.setattr(launcher, 'download_on_login',
+                        lambda config, workers: events.append(('download', workers)))
     def submit(command, **kwargs):
+        events.append(('submit', None))
         commands.append(command)
         return subprocess.CompletedProcess(command, 0, stdout='12345;cluster\n')
     monkeypatch.setattr(launcher.subprocess, 'run', submit)
@@ -164,9 +168,24 @@ def test_yonsei_queue_requests_cpu_only_and_freezes_source(tmp_path, monkeypatch
     assert '--partition=dell_cpu' in command and '--cpus-per-task=16' in command
     assert '--mem=32G' in command and '--account=ys_ms' in command
     assert not any(arg.startswith(('--gres', '--gpus')) for arg in command)
-    assert command[-1] == '--download'
+    assert '--download' not in command
+    assert events == [('download', 16), ('submit', None)]
     saved = next((tmp_path / '.cache/droid_conversions').glob('*/dataset_config.yaml'))
     assert yaml.safe_load(saved.read_text())['workers'] == 16
+
+
+@pytest.mark.parametrize('error', [TimeoutError('HF read timed out'), OSError(28, 'No space left on device')])
+def test_yonsei_download_failure_never_submits_conversion(tmp_path, monkeypatch, error):
+    monkeypatch.setattr(launcher, 'ROOT', tmp_path)
+    cfg = config(tmp_path)
+    args = launcher.arguments(['--download'])
+    def fail(*_):
+        raise error
+    monkeypatch.setattr(launcher, 'download_on_login', fail)
+    monkeypatch.setattr(launcher.subprocess, 'run', lambda *_a, **_k: pytest.fail('Must not submit after download failure'))
+    with pytest.raises(type(error)):
+        launcher.queue_yonsei(args, cfg, launcher.build_plan(args, cfg))
+    assert not (tmp_path / '.cache/droid_conversions').exists()
 
 
 def test_remote_resolver_rejects_lab_job_before_loading_config(monkeypatch):

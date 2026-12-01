@@ -1,0 +1,32 @@
+[cpu] threads=4, interop=1, budget=8, episode_workers=2
+[worker 0] cache-only scope: 12 episodes; global calibration remains {'source': 'selected', 'expected_episodes': 25}; no local threshold or report will be published
+Threshold calibration: 12 episodes; report: 12 episodes
+Loading weights from local directory
+  [scheduler] DDIM, steps=10
+[worker 0] policy ready
+  [PCA] fitted from 6,544 anchors across 25 episodes
+[probe 1/1] iid96_r8_true_h18_current_gt · ep0
+[probe 1/1] iid96_r8_true_h18_current_gt · ep1
+[probe 1/1] iid96_r8_true_h18_current_gt · ep2
+[probe 1/1] iid96_r8_true_h18_current_gt · ep3
+[probe 1/1] iid96_r8_true_h18_current_gt · ep7
+[probe 1/1] iid96_r8_true_h18_current_gt · ep10
+[probe 1/1] iid96_r8_true_h18_current_gt · ep14
+[probe 1/1] iid96_r8_true_h18_current_gt · ep16
+[probe 1/1] iid96_r8_true_h18_current_gt · ep19
+[probe 1/1] iid96_r8_true_h18_current_gt · ep20
+[probe 1/1] iid96_r8_true_h18_current_gt · ep21
+[probe 1/1] iid96_r8_true_h18_current_gt · ep23
+[cluster 1/12] iid96_r8_true_h18_current_gt + k5_unanchored · ep0
+[cluster 2/12] iid96_r8_true_h18_current_gt + k5_unanchored · ep1
+[cluster 3/12] iid96_r8_true_h18_current_gt + k5_unanchored · ep2
+[cluster 4/12] iid96_r8_true_h18_current_gt + k5_unanchored · ep3
+[cluster 5/12] iid96_r8_true_h18_current_gt + k5_unanchored · ep7
+[cluster 6/12] iid96_r8_true_h18_current_gt + k5_unanchored · ep10
+[cluster 7/12] iid96_r8_true_h18_current_gt + k5_unanchored · ep14
+[cluster 8/12] iid96_r8_true_h18_current_gt + k5_unanchored · ep16
+[cluster 9/12] iid96_r8_true_h18_current_gt + k5_unanchored · ep19
+[cluster 10/12] iid96_r8_true_h18_current_gt + k5_unanchored · ep20
+[cluster 11/12] iid96_r8_true_h18_current_gt + k5_unanchored · ep21
+[cluster 12/12] iid96_r8_true_h18_current_gt + k5_unanchored · ep23
+[worker 0] raw and GMM caches ready; no local threshold/report generated

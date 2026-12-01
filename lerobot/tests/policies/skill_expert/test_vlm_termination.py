@@ -79,8 +79,8 @@ def test_termination_loss_ignores_expired_holds_and_weights_only_terminal_object
 
 @pytest.mark.parametrize('finetune', [False, True])
 @pytest.mark.parametrize('term_weight', [0.0, 1.0])
-@pytest.mark.parametrize('detached', [False, True])
-def test_real_policy_training_loss_and_serialized_head(monkeypatch, tmp_path, finetune, term_weight, detached):
+@pytest.mark.parametrize('detached,start_proprio', [(False, False), (True, False), (True, True)])
+def test_real_policy_training_loss_and_serialized_head(monkeypatch, tmp_path, finetune, term_weight, detached, start_proprio):
     from lerobot.policies.skill_expert.modeling_skill_expert import SkillExpertPolicy, apply_newtask_ft_freeze
     from lerobot.configs.policies import PreTrainedConfig
     from test_uv_gt_xyz import goal_batch
@@ -88,6 +88,7 @@ def test_real_policy_training_loss_and_serialized_head(monkeypatch, tmp_path, fi
                            vlm_termination_enabled=True, device="cpu",
                            newtask_ft_enabled=finetune, newtask_ft_freeze_expert=finetune,
                            newtask_ft_skill_flow_loss=False,
+                           vlm_termination_start_proprio=start_proprio,
                            vlm_termination_loss_weight=term_weight)
     # Build the policy around the same tiny real VLM/Expert used above.
     policy = SkillExpertPolicy(model.config)
@@ -106,14 +107,20 @@ def test_real_policy_training_loss_and_serialized_head(monkeypatch, tmp_path, fi
                   PAST_VALID: torch.zeros(2, 11, dtype=torch.bool),
                   PAST_UV: torch.zeros(2, 11, 2), PAST_TERMINAL: torch.zeros(2, 11, dtype=torch.bool),
                   PAST_DISTANCE: torch.zeros(2, 11, dtype=torch.long)})
+    if start_proprio:
+        from lerobot.policies.skillVLA.vlm_termination_supervision import PAST_START_STATE_NORMALIZED
+        batch['skill_start_state_normalized'] = torch.randn(2, 8)
+        batch[PAST_START_STATE_NORMALIZED] = torch.randn(2, 11, 8)
     batch[PAST_VALID][1, 0] = True
     batch[PAST_CODES][1, 0] = 3
     batch[PAST_UV][1, 0] = torch.tensor([.6, -.4])
     observed = []
     original = model.vlm_termination_from_image_tokens
-    def record(memory, state, code, goal):
+    def record(memory, state, code, goal, **kwargs):
         observed.append((code.detach().clone(), goal.detach().clone()))
-        return original(memory, state, code, goal)
+        if start_proprio and code.numel() == 1 and code.item() == 3:
+            torch.testing.assert_close(kwargs['start_state'], batch[PAST_START_STATE_NORMALIZED][1:2, 0])
+        return original(memory, state, code, goal, **kwargs)
     monkeypatch.setattr(model, 'vlm_termination_from_image_tokens', record)
     from lerobot.utils.training_performance import defer_scalar_metrics, materialize_scalar_metrics
     rng = torch.get_rng_state().clone()
@@ -176,6 +183,7 @@ def test_real_policy_training_loss_and_serialized_head(monkeypatch, tmp_path, fi
     assert restored.vlm_termination_enabled and restored.vlm_termination_post_end_steps == 10
     assert restored.vlm_termination_loss_weight == term_weight
     assert restored.uses_detached_termination_bottleneck == detached
+    assert restored.vlm_termination_start_proprio == start_proprio
     # The deployed head consumes current cameras/state/skill/UV only.
     batch.pop('skill_start_state')
     probability = policy.predict_termination_probability(batch)
@@ -198,3 +206,33 @@ def test_dataset_attaches_selected_skill_gt_distance_and_past_goal_without_start
     assert item[DISTANCE].item() == 96
     assert item[PAST_CODES][item[PAST_VALID]].tolist() == [4]
     assert not any('start_state' in key for key in item)
+
+
+def test_extra_starts_are_skill_specific_causal_and_preserve_vsa_rng():
+    import numpy as np
+    from lerobot.policies.skillVLA.dataset_skillVLA import SkillVLADataset
+    from lerobot.policies.skillVLA.vlm_termination_supervision import PAST_START_STATE, PAST_START_FRAME
+    dataset = object.__new__(SkillVLADataset)
+    dataset._vlm_termination_start_proprio = True
+    dataset._vlm_termination_post_end_steps = 10
+    dataset._jitter_pmax_percent = 25
+    dataset._jitter_distribution = 'half_normal'
+    dataset._jitter_preserve_gripper = True
+    # Only the first two frames of each start window preserve the event.
+    dataset.jitter_offset_valid = lambda ep, rank, direction, p: p <= 2
+    dataset._iss = SimpleNamespace(pmax=25, state=lambda ep, rank, index, start:
+                                  np.full(8, start + index - 25, dtype=np.float32))
+    dataset._focus_uv = SimpleNamespace(target=lambda *a: (np.zeros(2), None, True, False))
+    for selected in (0, 1):
+        item = {'skill_start_state': torch.full((8,), -123.)}
+        before = np.random.get_state()
+        dataset._add_vlm_termination_targets(item, 0, 103, selected,
+                                           [0, 100, -1], [100, 100, 0], [4, 7, 27], 200)
+        after = np.random.get_state()
+        assert all(np.array_equal(a, b) for a, b in zip(before, after))
+        valid = item[PAST_VALID]
+        starts = item[PAST_START_FRAME][valid]
+        gt_start = 100 if selected == 0 else 0
+        assert ((starts - gt_start).abs() <= 2).all() and (starts <= 103).all()
+        torch.testing.assert_close(item[PAST_START_STATE][valid, 0], starts.float())
+        assert (item['skill_start_state'] == -123).all()

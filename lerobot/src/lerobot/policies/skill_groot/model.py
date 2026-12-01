@@ -79,12 +79,16 @@ class Bottleneck(nn.Module):
 
 
 class DetachedTermination(nn.Module):
-    def __init__(self, depth, width, *, normalize_memory=True, proprio_conditioning="none", state_width=8):
+    def __init__(self, depth, width, *, normalize_memory=True, proprio_conditioning="none", state_width=8, start_proprio=False):
         super().__init__()
         self.queries = nn.Parameter(torch.randn(8, 256) * .02)
         self.memory_norm = nn.LayerNorm(width) if normalize_memory else nn.Identity()
         self.readers = nn.ModuleList([Reader(256, width) for _ in range(depth)])
         self.head = nn.Sequential(nn.LayerNorm(256), nn.Linear(256, 1))
+        self.start_encoder = None
+        if start_proprio:
+            with torch.random.fork_rng(devices=[]):
+                self.start_encoder = nn.Sequential(nn.Linear(8, 256), nn.SiLU(), nn.Linear(256, 256))
         self.proprio_encoder = self.proprio_modulators = None
         self.state_width = state_width
         if proprio_conditioning == "adaln":
@@ -101,8 +105,14 @@ class DetachedTermination(nn.Module):
         elif proprio_conditioning != "none":
             raise ValueError("Termination proprio conditioning must be none|adaln")
 
-    def forward(self, layers, valid, state=None):
+    def forward(self, layers, valid, state=None, *, start_state=None):
         latent = self.queries[None].expand(layers[0].shape[0], -1, -1)
+        if self.start_encoder is not None:
+            if start_state is None or start_state.shape != (latent.shape[0], 8):
+                raise ValueError("Termination requires normalized skill-start proprio [B,8]")
+            if not bool(torch.isfinite(start_state).all()):
+                raise ValueError("Termination skill-start proprio must be finite")
+            latent = latent + self.start_encoder(start_state.detach().to(device=latent.device, dtype=latent.dtype))[:, None]
         proprio = None
         if self.proprio_encoder is not None:
             if state is None or state.shape != (latent.shape[0], self.state_width):
@@ -251,8 +261,10 @@ class GrootSkillModel(nn.Module):
         self.vlm_termination_bottleneck = DetachedTermination(
             depth, memory_width, normalize_memory=self.normalized_memories,
             proprio_conditioning=getattr(config, "vlm_termination_proprio_conditioning", "none"),
+            start_proprio=getattr(config, "vlm_termination_start_proprio", False),
             state_width=getattr(config, "chunk_end_state_dim", 8),
         ) if config.vlm_termination_enabled else None
+        self._termination_start_state = None
         levels = torch.tensor(config.skill_fsq_levels)
         self.register_buffer("levels", levels, persistent=False)
         self.register_buffer("strides", torch.cat((torch.ones(1, dtype=torch.long), levels.cumprod(0)[:-1])), persistent=False)
@@ -366,7 +378,9 @@ class GrootSkillModel(nn.Module):
                         values[field] = cache.inverse_uv(points, camera).cpu().numpy().reshape(box.shape)
                 capture["outputs"][name] = values
         if self.vlm_termination_bottleneck is not None:
-            self._term_logits = self.vlm_termination_bottleneck(layers, valid, state)
+            start_kwargs = ({"start_state": self._termination_start_state}
+                            if getattr(self.config, "vlm_termination_start_proprio", False) else {})
+            self._term_logits = self.vlm_termination_bottleneck(layers, valid, state, **start_kwargs)
         return banks, uv
 
     @native_compute
@@ -495,13 +509,14 @@ class GrootSkillModel(nn.Module):
         return result
 
     @custom_compute
-    def vlm_termination_from_image_tokens(self, memory, state, code, goal):
+    def vlm_termination_from_image_tokens(self, memory, state, code, goal, *, start_state=None):
         uv = memory.uv(goal[:, :2])
         if self.aligned:
             uv = uv.clamp(-1, 1)
         with torch.no_grad():
             layers, valid, _, _ = self.encode_native(memory.images, self.prompts(code, uv))
-        return self.vlm_termination_bottleneck(layers, valid, state)
+        start_kwargs = {"start_state": start_state} if getattr(self.config, "vlm_termination_start_proprio", False) else {}
+        return self.vlm_termination_bottleneck(layers, valid, state, **start_kwargs)
 
     def set_training_step(self, step):
         self._step = step

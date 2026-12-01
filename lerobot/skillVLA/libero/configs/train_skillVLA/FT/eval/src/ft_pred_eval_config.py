@@ -313,7 +313,7 @@ def build_settings(config: dict, *, validate: bool = True) -> dict:
         "models": panels,
         "tokenizer_path": str(tokenizer),
         "original_dataset_dir": str(root / "libero_original_dataset/libero_10"),
-        "output_dir": str(EVAL_DIR / "outputs_predictor" / output_name),
+        "output_dir": str(EVAL_DIR / "support/diagnostics/predictor" / output_name),
         "slurm": {
             "partition": str(partitions),
             "qos": str(config.get("train_qos", "") if device == "cuda" else cpu.get("qos", "")),

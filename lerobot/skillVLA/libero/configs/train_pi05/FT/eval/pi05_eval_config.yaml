@@ -1,4 +1,4 @@
-# LIBERO-10 task당 5에피소드로 FT한 pi0.5의 5K 체크포인트 평가.
+# LIBERO-10 task당 3에피소드로 FT한 pi0.5의 5K 체크포인트 평가.
 # GPU 종류와 QoS는 global/server 설정 상속.
 pi05_outputs_root: pi05_PT
 pi05_ft_outputs_root: pi05_FT
@@ -8,9 +8,9 @@ model_defaults:
   stage: FT
   checkpoint: "005000"
 models:
-  - {model_dir: bs16_libero_10_full_5_PT100k, checkpoint: "005000", label: pi05_full5_FT5k}
+  - {model_dir: bs16_libero_10_full_3_PT100k, checkpoint: "005000", label: pi05_full3_FT5k}
 
-output_name: pi05_ft5k_ep5_r10_successstop
+output_name: pi05_ft5k_ep3_r5
 resume: true
 
 target_task: libero_10
@@ -18,7 +18,7 @@ task_ids: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
 n_episodes: 10
 oracle:
   episode_exact: false
-  dataset_source: libero_10_full_5
+  dataset_source: libero_10_full_3
   repeat_episodes: false
 episode_offset: 0
 random_range: 1.0
@@ -28,7 +28,7 @@ eval_num_gpus: 4
 eval_max_workers_per_gpu: 1
 eval_batch_size: 1
 max_parallel_tasks: 1
-n_action_steps: 10          # 환경 성공 시 즉시 종료; 별도 termination head 없음
+n_action_steps: 5           # 환경 성공 시 즉시 종료; 별도 termination head 없음
 
 video:
   enable: true

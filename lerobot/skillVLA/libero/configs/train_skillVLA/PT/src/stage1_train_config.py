@@ -921,7 +921,7 @@ def build_settings(config: dict) -> dict:
         raise ValueError("Layerwise bottleneck connections require the full dual-bottleneck 9+9 architecture.")
     if not isinstance(vlm_term, dict):
         raise ValueError("vlm_termination must be a mapping.")
-    unknown_vlm_term = set(vlm_term) - {"enabled", "loss_weight", "target_sigma", "positive_weight", "post_end_steps", "proprio_conditioning"}
+    unknown_vlm_term = set(vlm_term) - {"enabled", "loss_weight", "target_sigma", "positive_weight", "post_end_steps", "proprio_conditioning", "start_proprio"}
     if unknown_vlm_term:
         raise ValueError(f"Unknown vlm_termination fields: {sorted(unknown_vlm_term)}")
     vlm_termination_enabled = as_bool(vlm_term.get("enabled", False))
@@ -933,6 +933,9 @@ def build_settings(config: dict) -> dict:
     vlm_termination_target_sigma = float(vlm_term.get("target_sigma", 1.0))
     vlm_termination_positive_weight = float(vlm_term.get("positive_weight", 2.0))
     vlm_termination_post_end_steps = int(vlm_term.get("post_end_steps", 10))
+    vlm_termination_start_proprio = as_bool(vlm_term.get("start_proprio", False))
+    if vlm_termination_start_proprio and architecture_label != DUAL_BOTTLENECK_TERM_DETACH_LABEL:
+        raise ValueError("vlm_termination.start_proprio requires the termbn_detach architecture")
     vlm_termination_proprio_conditioning = str(vlm_term.get("proprio_conditioning", "none")).lower()
     if vlm_termination_proprio_conditioning not in {"none", "adaln"}:
         raise ValueError("vlm_termination.proprio_conditioning must be none|adaln")
@@ -1026,6 +1029,8 @@ def build_settings(config: dict) -> dict:
     if not isinstance(bspline_config, dict) or set(bspline_config) - {"tokens", "weight", "gripper_action"}:
         raise ValueError("bspline accepts only tokens, weight and gripper_action.")
     bspline_gripper_action = as_bool(bspline_config.get("gripper_action", False))
+    if vlm_termination_start_proprio and (bspline_gripper_action or contract['state_dim'] != 8):
+        raise ValueError("Termination start proprio supports only 8D states without gripper-action replacement")
     skill_image_keys = [str(value) for value in as_list(architecture_config.get(
         "image_keys", ["observation.images.image", "observation.images.wrist_image"]
     ))]
@@ -1788,6 +1793,8 @@ def build_settings(config: dict) -> dict:
         term_tag = (f"_vlmtermGT_k{vlm_termination_post_end_steps}_s{vlm_termination_target_sigma:g}"
                     f"_pw{vlm_termination_positive_weight:g}_w{vlm_termination_loss_weight:g}")
         run_name += term_tag.replace(".", "p")
+        if vlm_termination_start_proprio:
+            run_name += "_termstartproprio"
         if vlm_termination_proprio_conditioning != "none":
             run_name += "_termproprio_" + vlm_termination_proprio_conditioning
     if cond_attention_backend != "eager":
@@ -2020,6 +2027,7 @@ def build_settings(config: dict) -> dict:
         "vlm_termination_target_sigma": vlm_termination_target_sigma,
         "vlm_termination_positive_weight": vlm_termination_positive_weight,
         "vlm_termination_post_end_steps": vlm_termination_post_end_steps,
+        "vlm_termination_start_proprio": vlm_termination_start_proprio,
         "vlm_termination_proprio_conditioning": vlm_termination_proprio_conditioning,
         "cumulative_xyz_loss_enabled": cumulative_xyz_loss_enabled,
         "cumulative_xyz_loss_weight": cumulative_xyz_loss_weight,

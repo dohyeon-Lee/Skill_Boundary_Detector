@@ -37,6 +37,14 @@ hf_watch_prune_local: true
 # `bash lerobot/skillVLA/libero/configs/src/submit_job.sh list | stop <id>` to follow them.
 scheduler: local
 
+# Lab → new RunPod → HF inputs → training: ./submit_train.sh --runpod
+# setup_env.sh --runpod remains the environment-setup command inside a Pod.
+# One container disk, no separate persistent/network volume.
+template_id: bdp37qb1ma
+gpu_type: NVIDIA B200
+gpu_count: 1
+disk_gb: 200
+
 # --- Slurm keys: no Slurm here; kept so resolvers that read them still load ---
 train_partition: local
 train_qos: ""

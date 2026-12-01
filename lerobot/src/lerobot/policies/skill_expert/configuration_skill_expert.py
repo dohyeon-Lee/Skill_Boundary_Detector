@@ -600,13 +600,14 @@ class SkillExpertConfig(PreTrainedConfig):
     bottleneck_termination_loss_weight: float = 1.0
     bottleneck_termination_target_sigma: float = 2.0
     bottleneck_termination_positive_weight: float = 2.0
-    # Optional shared-VLM termination readout. No skill-start proprio input.
+    # Optional shared-VLM termination readout; start state stays in its private reader.
     vlm_termination_enabled: bool = False
     vlm_termination_loss_weight: float = 1.0
     vlm_termination_target_sigma: float = 1.0
     vlm_termination_positive_weight: float = 2.0
     vlm_termination_post_end_steps: int = 10
     vlm_termination_proprio_conditioning: str = "none"
+    vlm_termination_start_proprio: bool = False
     # Retrofit a private Term branch onto an exact frozen legacy VSA. Kept in
     # saved config so ordinary evaluation reconstructs the added branch too.
     termination_only_training: bool = False
@@ -2555,6 +2556,11 @@ class SkillExpertConfig(PreTrainedConfig):
                 raise ValueError("Historical own terminator requires fsq_path.")
         if self.uses_detached_termination_bottleneck:
             self.vlm_termination_enabled = True
+        if self.vlm_termination_start_proprio and (
+            not self.uses_detached_termination_bottleneck
+            or self.bimanual_spatial_auxiliary or self.bspline_gripper_action
+        ):
+            raise ValueError("Termination start proprio requires the 8D, non-gripper-action termbn_detach model")
         if self.termination_only_training:
             if self.skillvla_backbone != "pi05" or not self.uses_dual_bottleneck or not self.dual_omits_current_expert_proprio:
                 raise ValueError("Termination-only retrofit requires a pi05 nonproprio dual-bottleneck VSA.")

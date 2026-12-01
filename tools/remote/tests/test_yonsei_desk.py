@@ -29,6 +29,21 @@ def fixture(tmp_path):
     return root, base, work, receipt, manifest
 
 
+def test_backbone_collection_preserves_remote_source_and_reuses_moved_results(tmp_path):
+    root, _, _, receipt, manifest = fixture(tmp_path)
+    original = manifest['evaluation']['output']
+    output_root = root / Path(original).parent
+    target = output_root / 'pi05/r5_th0.5/old_run'
+    target.mkdir(parents=True)
+    (target / 'yonsei_origin.json').write_text(json.dumps({'launch_id': receipt.name}))
+    (output_root / 'output_locations.json').write_text(json.dumps({
+        'version': 1, 'locations': {'run_yonsei': 'pi05/r5_th0.5/old_run'}}))
+    assert desk.destination(root, receipt, manifest) == target
+    assert manifest['evaluation']['output'] == original
+    manifest['evaluation']['output'] = str(Path(original).with_name('groot_new'))
+    assert desk.destination(root, receipt, manifest) == output_root / 'groot/groot_new_yonsei'
+
+
 def test_submission_success_is_not_evaluation_completion_and_missing_accounting_waits(tmp_path, monkeypatch):
     root, base, work, receipt, manifest = fixture(tmp_path)
     (work / 'jobs.jsonl').write_text('{"job_id":"123"}\n')

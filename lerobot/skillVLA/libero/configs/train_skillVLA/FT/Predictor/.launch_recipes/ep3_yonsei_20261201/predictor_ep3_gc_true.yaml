@@ -1,0 +1,95 @@
+skillvla_backbone: pi05
+groot_training:
+  use_bf16: true
+  optimizer:
+    base_lr: 1.6e-05
+    betas:
+    - 0.9
+    - 0.999
+    eps: 1.0e-08
+    weight_decay: 1.0e-05
+    grad_clip_norm: 1.0
+  schedule:
+    lr_mode: warmup_constant
+    warmup_steps: 500
+run:
+  common_suffix: ''
+  suffix: lab
+dataset:
+  skillvla_root: skillvla
+  source: libero_10_full_3
+  run: FSQ333_contrastive_2000_ft_grounded
+  relabeled: ''
+  episode_selection: per_task
+  n_episodes: 3
+  episode_ids: []
+sbd_preview:
+  builds:
+  - label: full_1 · ft · FT PCA
+    source: libero_10_full_1
+    run: FSQ333_contrastive_2000_ft_grounded
+  - label: full_full · ft · PT PCA
+    source: libero_10_full_full
+    run: FSQ333_contrastive_2000_ft_grounded_pcapt
+  - label: full_full · ft_own · PT PCA
+    source: libero_10_full_full
+    run: FSQ333_contrastive_2000_ft_own_grounded_pcapt
+  - label: full_1 · ft_own · FT PCA
+    source: libero_10_full_1
+    run: FSQ333_contrastive_2000_ft_own_grounded
+warm_start:
+  vsa_checkpoint:
+    run: bs16_libero_90_full_full_FSQ333_contrastive_2000_pt_grounded_UV_Bspline_denoising_dualbottleneck_pi05vlm_9_9_noproprio_termbn_detach_vlmtermGT_k10_s1_pw2_w1_vlast9_base
+    checkpoint: '100000'
+  predictor_checkpoint:
+    run: bs16_FSQ333_contrastive_2000_pt_grounded_libero_90_full_full_predictor_uv_fullvlm_mode2_uvclip
+    checkpoint: '100000'
+fsq:
+  verify_source: true
+newtask_ft_common: false
+newtask_ft: true
+stage1_component: Predictor
+mode: ft
+predictor_ft:
+  unfreeze: all
+  lora:
+    enabled: false
+    rank: 8
+    alpha: 16.0
+    targets: q,k,v,o
+    dropout: 0.0
+training:
+  dataloader:
+    workers: 6
+    gpus: 1
+  optimizer:
+    base_lr: 2.5e-05
+    predictor_lr_scale: 1.0
+    predictor_lora_lr_scale: 10.0
+    predictor_vlm_lr_scale: 1.0
+    grad_clip_norm: 1.0
+  gradient_checkpointing: true
+  checkpoint_archive: ''
+  keep_checkpoints: -1
+  schedule:
+    steps: 20000
+    lr_mode: warmup_constant
+    warmup_steps: 500
+    lr_decay_steps: 100000
+    log_every: 100
+    save_every: 10000
+    save_steps:
+    - 1000
+    - 5000
+    - 10000
+    - 15000
+    - 20000
+logging:
+  wandb:
+    enable: true
+    project: VLA_NewTask_FT
+slurm:
+  gres: gpu:1
+  cpus: 16
+  memory: 192G
+  time: '48:00:00'

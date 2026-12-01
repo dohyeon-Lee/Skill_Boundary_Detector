@@ -22,7 +22,8 @@ snapshot_config() {
   local src_dir snap_root bundle snap config_lib global_src servers_src search_dir
   src_dir="$(cd "$(dirname "${src}")" && pwd)"
   src="${src_dir}/$(basename "${src}")"
-  snap_root="${src_dir}/.config_snapshots"
+  # Eval launchers group runtime artifacts under support/; training keeps its default.
+  snap_root="${SBD_CONFIG_SNAPSHOT_ROOT:-${src_dir}/.config_snapshots}"
   bundle="${snap_root}/$(basename "${src}").$(date +%Y%m%d-%H%M%S)_$$_${RANDOM}"
   snap="${bundle}/$(basename "${src}")"
 

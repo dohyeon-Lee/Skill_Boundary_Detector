@@ -365,6 +365,7 @@ class SkillVLADataset(LeRobotDataset):
     def __init__(self, *args, **kwargs):
         self._terminator_goal_uv = bool(kwargs.pop("terminator_goal_uv", False))
         self._vlm_termination_enabled = bool(kwargs.pop("vlm_termination_enabled", False))
+        self._vlm_termination_start_proprio = bool(kwargs.pop("vlm_termination_start_proprio", False))
         self._vlm_termination_post_end_steps = int(kwargs.pop("vlm_termination_post_end_steps", 10))
         self._goal_xyz_uv_noise = bool(kwargs.pop("goal_xyz_uv_noise", False))
         self._terminator_post_end_steps = int(kwargs.pop("terminator_post_end_steps", 0))
@@ -1480,6 +1481,40 @@ class SkillVLADataset(LeRobotDataset):
             PAST_UV: torch.nan_to_num(uv).clamp(-1, 1), PAST_TERMINAL: past_terminal,
             PAST_DISTANCE: past_distance,
         })
+        if getattr(self, "_vlm_termination_start_proprio", False):
+            self._add_vlm_termination_starts(item, episode, frame, indices, starts, lengths)
+
+    def _add_vlm_termination_starts(self, item, episode, frame, indices, starts, lengths):
+        """Each extra condition owns its causal start; never resample the VSA selection.
+
+        A local RNG copies the worker state without advancing it, preserving
+        all future VSA jitter and image augmentation draws in this ablation.
+        """
+        from .skill_jitter import percent_pmax, sample_valid_p
+        from .vlm_termination_supervision import PAST_START_STATE, PAST_START_FRAME
+
+        rng = np.random.RandomState()
+        rng.set_state(np.random.get_state())
+        values = torch.zeros(len(indices), 8, dtype=torch.float32)
+        frames = torch.full((len(indices),), -1, dtype=torch.long)
+        for slot, rank in enumerate(indices):
+            if rank < 0:
+                continue
+            rank = int(rank)
+            direction = "early_start" if rng.random() < .5 else "late_start"
+            limit = (percent_pmax(int(lengths[rank]), self._jitter_pmax_percent)
+                     if self._jitter_pmax_percent > 0 else self._directional_pmaxes[direction])
+            magnitude = sample_valid_p(
+                limit, rng=rng, distribution=self._jitter_distribution,
+                valid=(lambda p: self.jitter_offset_valid(episode, rank, direction, p))
+                if self._jitter_preserve_gripper else None,
+            )
+            offset = -magnitude if direction == "early_start" else magnitude
+            start_frame, observed_offset = causal_skill_start(int(starts[rank]), offset, frame, frame + 1)
+            state = self._iss.state(episode, rank, self._iss.pmax + observed_offset, int(starts[rank]))
+            values[slot] = torch.as_tensor(state, dtype=torch.float32)
+            frames[slot] = start_frame
+        item[PAST_START_STATE], item[PAST_START_FRAME] = values, frames
 
     def _add_preskill_plan_inputs(self, item, episode_index, rank, start_frame, starts, codes):
         from . import preskill_plan as memory

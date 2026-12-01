@@ -112,11 +112,13 @@ class Pi05VLMVisionMixin:
         self._final_right_wrist_patch_tokens = None
         self._last_vlm_termination_logits = None
         self._vlm_termination_image_tokens = None
+        self._termination_start_state = None
         if config.uses_detached_termination_bottleneck:
             # Do not change the remaining VSA modules' random initialization.
             with torch.random.fork_rng(devices=[]):
                 self.vlm_termination_bottleneck = DetachedLayerwiseTerminationBottleneck(
                     width, len(self.cond_encoder.model.layers),
+                    start_proprio=config.vlm_termination_start_proprio,
                 )
         elif config.vlm_termination_enabled:
             self.vlm_termination_head = nn.Sequential(
@@ -266,16 +268,16 @@ class Pi05VLMVisionMixin:
             (prompt_state, self._code_to_zq(skill_code), uv, valid_uv), device,
         )
 
-    def vlm_termination_from_image_tokens(self, image_tokens, state, skill_code, end_pose):
+    def vlm_termination_from_image_tokens(self, image_tokens, state, skill_code, end_pose, *, start_state=None):
         """Recondition shared image embeddings for post-end skill positives.
 
-        Never runs an Action Expert, VSA bottleneck or start-state input, and
+        Never runs an Action Expert or VSA bottleneck, and
         never mutates action caches. The detached variant uses private readers.
         """
         if not self.config.vlm_termination_enabled:
             raise RuntimeError("Shared-VLM termination is disabled.")
         if self.config.uses_detached_termination_bottleneck:
-            return self._detached_termination_from_image_tokens(image_tokens, state, skill_code, end_pose)
+            return self._detached_termination_from_image_tokens(image_tokens, state, skill_code, end_pose, start_state=start_state)
         text, text_mask = self._embed_termination_text(state, skill_code, end_pose, image_tokens.device)
         hidden = torch.cat((image_tokens, text), dim=1)
         valid = torch.cat((torch.ones(image_tokens.shape[:2], device=hidden.device, dtype=torch.bool), text_mask), dim=1)
@@ -294,7 +296,7 @@ class Pi05VLMVisionMixin:
                 hidden = self._vlm_hidden_step(*args)
         return self._vlm_termination_readout(hidden, valid)
 
-    def _detached_termination_from_image_tokens(self, image_tokens, state, skill_code, end_pose):
+    def _detached_termination_from_image_tokens(self, image_tokens, state, skill_code, end_pose, *, start_state=None):
         # Past conditions retain their own skill and UV at the same frame.
         # Extra VLM passes need no shared-trunk activation graph.
         with torch.no_grad():
@@ -307,7 +309,7 @@ class Pi05VLMVisionMixin:
             positions = (valid.long().cumsum(1) - 1).clamp_min(0)
             rotary = self.cond_encoder.model.rotary_emb(hidden, positions)
         branch = self.vlm_termination_bottleneck
-        latent = branch.initial(hidden.shape[0])
+        latent = branch.initial(hidden.shape[0], start_state) if self.config.vlm_termination_start_proprio else branch.initial(hidden.shape[0])
         for index in range(len(branch.readers)):
             with torch.no_grad():
                 hidden = self._vlm_hidden_step(index, hidden, mask, positions, rotary)
@@ -331,7 +333,10 @@ class Pi05VLMVisionMixin:
         rotary = self.cond_encoder.model.rotary_emb(hidden, positions)
         latent = self._initial_condition_latent(hidden.shape[0])
         term_branch = getattr(self, "vlm_termination_bottleneck", None)
-        term_latent = term_branch.initial(hidden.shape[0]) if term_branch is not None else None
+        term_latent = None
+        if term_branch is not None:
+            term_latent = (term_branch.initial(hidden.shape[0], self._termination_start_state)
+                           if self.config.vlm_termination_start_proprio else term_branch.initial(hidden.shape[0]))
         latents = []
         for index in range(len(self.cond_encoder.model.layers)):
             args = (index, hidden, latent, mask, positions, rotary, count)

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import copy
+import errno
 from datetime import datetime, timedelta, timezone
 import fcntl
 import hashlib
@@ -62,6 +63,22 @@ def update_timing(row, previous_status, observed_at):
 
 
 class RunPodAPI:
+    def catalog(self, cloud="SECURE", count=1):
+        query = urllib.parse.urlencode({"include": "AVAILABILITY", "product": "POD", "cloud": cloud, "count": count})
+        data = api._api_json(api.load_key(api.KEY_FILE), BASE + "/catalog/gpus?" + query)
+        if not isinstance(data, dict) or not isinstance(data.get("gpus"), list):
+            raise ValueError("GPU 재고 응답 형식이 예상과 다릅니다.")
+        rows = []
+        for gpu in data["gpus"]:
+            if not isinstance(gpu, dict) or not gpu.get(cloud.lower()):
+                continue
+            rows.append({"id": gpu.get("id"), "name": gpu.get("name"), "memory_gb": number(gpu.get("memory")),
+                "availability": gpu.get("availability", "UNKNOWN"),
+                "hourly_price": number((gpu.get("price") or {}).get(cloud.lower())),
+                "max_count": (gpu.get("maxCount") or {}).get(cloud.lower())})
+        return sorted(rows, key=lambda row: (row["availability"] in {"NONE", "UNKNOWN"},
+            row["hourly_price"] is None, row["hourly_price"] or 0, row["name"] or ""))
+
     def pods(self):
         return api.fetch_pods(api.load_key(api.KEY_FILE))
 
@@ -186,6 +203,26 @@ class Monitor:
         self.lock, self.poll_lock = threading.RLock(), threading.Lock()
         self.refresh, self.stopping = threading.Event(), threading.Event()
         self.thread = None
+        self.catalog_cache = {}
+        self.catalog_lock = threading.Lock()
+
+    def catalog(self, cloud="SECURE", count=1, *, force=False):
+        if cloud not in {"SECURE", "COMMUNITY"} or type(count) is not int or not 1 <= count <= 8:
+            raise ValueError("GPU 조회 조건은 SECURE/COMMUNITY, 1~8개입니다.")
+        key = (cloud, count)
+        # Serialize refreshes so simultaneous browser tabs do not flood the API.
+        with self.catalog_lock:
+            old = self.catalog_cache.get(key)
+            if not force and old and time.monotonic() - old[0] < 60:
+                return copy.deepcopy(old[1])
+            try:
+                value = {"gpus": self.client.catalog(cloud, count), "cloud": cloud, "count": count,
+                         "updated_at": now(), "error": "", "stale": False}
+                self.catalog_cache[key] = (time.monotonic(), value)
+            except (ValueError, OSError, KeyError, TypeError):
+                value = {**(old[1] if old else {"gpus": [], "updated_at": None}), "cloud": cloud, "count": count,
+                         "error": "GPU 재고 조회에 실패했습니다. 잠시 후 다시 확인하세요.", "stale": True}
+            return copy.deepcopy(value)
 
     def save(self):
         api.atomic_write(self.folder / "state.json", json.dumps({"config": self.config,
@@ -375,14 +412,22 @@ class Monitor:
         return {"ok": True, "warning": warning, "message": "중단을 요청했습니다. 실제 종료 상태는 새로고침으로 확인합니다."}
 
     def start(self):
-        if self.thread is not None:
+        if self.thread is not None and self.thread.is_alive():
             return
         def loop():
             try:
                 while not self.stopping.is_set():
                     force_balance = self.refresh.is_set()
                     self.refresh.clear()
-                    self.poll(force_balance=force_balance)
+                    try:
+                        self.poll(force_balance=force_balance)
+                    except OSError as error:
+                        # Saving the error can fail too (e.g. a full filesystem).
+                        # Keep polling so freeing space restores the Desk automatically.
+                        with self.lock:
+                            self.error = ("Desk 상태 저장 공간이 부족합니다. 공간 확보 후 자동으로 다시 확인합니다."
+                                if error.errno in {errno.ENOSPC, errno.EDQUOT} else
+                                "Desk 상태 저장에 실패했습니다. 다음 조회에서 다시 시도합니다.")
                     self.refresh.wait(self.config["interval"])
             finally:
                 if self.stopping.is_set():

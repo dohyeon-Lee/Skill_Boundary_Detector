@@ -339,6 +339,14 @@ class SkillExpertNormalizerProcessorStep(NormalizerProcessorStep):
                 inverse=False,
             )
         terminator_start_state = complementary.get(TERMINATOR_START_STATE)
+        from lerobot.policies.skillVLA.vlm_termination_supervision import (
+            PAST_START_STATE, PAST_START_STATE_NORMALIZED,
+        )
+        if PAST_START_STATE in complementary:
+            feature = self.features[OBS_STATE]
+            complementary[PAST_START_STATE_NORMALIZED] = self._apply_transform(
+                torch.as_tensor(complementary[PAST_START_STATE]), OBS_STATE, feature.type, inverse=False,
+            )
         if terminator_start_state is not None:
             feature = self.features.get(OBS_STATE)
             if feature is None:

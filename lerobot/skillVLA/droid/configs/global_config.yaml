@@ -5,7 +5,10 @@ outputs_root: outputs_DROID
 
 # Change only name + group for ordinary use. All workflows share this choice.
 droid_dataset:
-  name: coffee_making  # success_5k | coffee_making
+  # 다운로드/변환은 원본 name, 필터링 데이터를 쓰려면 해당 *_noops name을 선택.
+  name: play_data  # success_5k | coffee_making | coffee_making_v2 | coffee_making_v2_noops | coffee_making_noops | coffee_making_noops_2 | play_data | play_data_noops
+  # 예: play_data_noops / coffee_making_v2_noops. 각 데이터의 원본도 별도로 보존.
+  # 이후 시각화/학습/빌드의 데이터 선택에 적용됨. 실행 중인 잡은 그대로 유지.
   group: all # all | without_deformable (whole episodes; independent of idle_filter)
 
   # Register a newly downloaded dataset here once, then select its name above.
@@ -30,6 +33,50 @@ droid_dataset:
         path: dataset_realworld/coffee_making/success/lerobot
         revision: main  # resolved to one immutable commit per download
 
+    # 최신 HF 데이터를 별도로 받는 버전. --dataset coffee_making_v2로 선택.
+    # 기존 coffee_making/noops 및 실행 중인 학습 데이터는 그대로 보존.
+    coffee_making_v2:
+      source_format: realworld_lerobot
+      raw_root: dataset_realworld/coffee_making_v2/success/lerobot
+      calibration_root: dataset_realworld/coffee_making_v2/success/lerobot/meta/camera_calibration
+      converted_dataset: coffee_making_v2
+      training_dataset: coffee_making_v2_joint_velocity
+      recorded_action_space: joint_position
+      camera_mapping: {exterior_1: side_view_1_left, wrist: wrist_left}
+      hf_source:
+        repo: Dohyeon-Lee-02/SkillVLA
+        path: dataset_realworld/coffee_making/success/lerobot
+        revision: main
+
+    coffee_making_v2_noops:
+      filtered_from: coffee_making_v2  # 기존 noops와 같은 약한 단계, noops_2 아님
+
+    coffee_making_noops:
+      filtered_from: coffee_making  # filtering/filter_config.yaml로 만든 별도 변환본
+
+    coffee_making_noops_2:
+      filtered_from: coffee_making  # 조금 강화한 필터; 기존 noops가 아닌 원본에서 생성
+
+    # 최신 HF play_data 전체. 이전 1개짜리 다운로드는 사용자 요청으로 삭제.
+    # 다운로드/변환만: ./prepare_dataset.sh --dataset play_data --download --yonsei
+    # 이후 시각화/학습에도 쓰려면 위 name을 play_data, group을 all로 변경.
+    play_data:
+      source_format: realworld_lerobot
+      raw_root: dataset_realworld/play_data/success/lerobot
+      calibration_root: dataset_realworld/play_data/success/lerobot/meta/camera_calibration
+      converted_dataset: play_data
+      training_dataset: play_data_joint_velocity
+      recorded_action_space: joint_position
+      camera_mapping: {exterior_1: side_view_1_left, wrist: wrist_left}
+      success_only: false  # play trajectories have no required task-success label
+      hf_source:
+        repo: Dohyeon-Lee-02/SkillVLA
+        path: dataset_realworld/play_data/success/lerobot
+        revision: main
+
+    play_data_noops:
+      filtered_from: play_data  # filtering/filter_config.yaml의 약한 noops 단계
+
 # Released pi05_droid interface: 7 joint velocities + absolute gripper action;
 # measured 7 joint positions + gripper state. No EEF delta or joint-position delta.
 droid_fps: 15
@@ -49,3 +96,5 @@ idle_filter:
   FT_VSA: true
   FT_PRED: true
   FT_TERM: true
+  PT_PI05: true
+  FT_PI05: true

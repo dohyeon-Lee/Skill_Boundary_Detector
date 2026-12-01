@@ -27,7 +27,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import yaml
 
-from camera_geometry import intrinsics, pose6_to_matrix, pose6_to_rotvec, resize_geometry
+from camera_geometry import intrinsics, pose6_to_matrix, pose6_to_rotvec, resize_geometry, resize_rgb
 
 HERE = Path(__file__).resolve().parent
 ROOT = next(p for p in HERE.parents if (p / 'lerobot/src/lerobot').is_dir())
@@ -79,6 +79,9 @@ def load_settings(path):
     cfg = {**module.load_global_config(global_path, resolve_dataset=False), **yaml.safe_load(Path(path).read_text())}
     registry = runpy.run_path(str(ROOT / 'lerobot/skillVLA/droid/configs/src/dataset_registry.py'))
     cfg = registry['configure'](cfg)
+    cfg.setdefault('success_only', True)
+    if type(cfg['success_only']) is not bool:
+        raise ValueError('success_only must be a YAML boolean')
     if 'output_name' not in cfg:
         cfg['output_name'] = cfg['source_dataset']
     # Old frozen requests omitted this key and used anisotropic scaling.
@@ -344,12 +347,7 @@ def transcode(source, target, indices, cfg):
             seen += 1
             if written == len(indices) or original_index != indices[written]:
                 continue
-            resized = frame.reformat(width=resized_w, height=resized_h, format='rgb24').to_ndarray()
-            if (resized_h, resized_w) == (height, width):
-                rgb = resized
-            else:
-                rgb = np.zeros((height, width, 3), dtype=np.uint8)
-                rgb[top:top+resized_h, left:left+resized_w] = resized
+            rgb = resize_rgb(frame.to_ndarray(format='rgb24'), cfg['image_size'], cfg['image_transform'])
             pixels = rgb.reshape(-1, 3).astype(np.float64) / 255
             while written < len(indices) and original_index == indices[written]:
                 sums += pixels.sum(axis=0)

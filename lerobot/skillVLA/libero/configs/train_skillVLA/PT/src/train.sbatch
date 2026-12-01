@@ -197,6 +197,7 @@ PYTORCH_ALLOC_CONF=expandable_segments:True "${TRAIN_LAUNCH[@]}" \
     --policy.vlm_termination_target_sigma="${VLM_TERMINATION_TARGET_SIGMA}" \
     --policy.vlm_termination_positive_weight="${VLM_TERMINATION_POSITIVE_WEIGHT}" \
     --policy.vlm_termination_post_end_steps="${VLM_TERMINATION_POST_END_STEPS}" \
+    --policy.vlm_termination_start_proprio="${VLM_TERMINATION_START_PROPRIO:-false}" \
     --policy.skill_end_pose_mode="${SKILL_END_POSE_MODE}" \
     --policy.vision_backbone=dino \
     --policy.dino_model_path="${DINO_MODEL_PATH}" \

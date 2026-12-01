@@ -5,7 +5,7 @@ from torch.nn import functional as F
 
 from lerobot.policies.skillVLA.vlm_termination_supervision import (
     DISTANCE, TERMINAL, PAST_CODES, PAST_VALID, PAST_UV, PAST_UV_VALID,
-    PAST_TERMINAL, PAST_DISTANCE, termination_targets,
+    PAST_TERMINAL, PAST_DISTANCE, PAST_START_STATE_NORMALIZED, termination_targets,
 )
 
 
@@ -41,7 +41,10 @@ def vlm_termination_loss(model, config, batch, state):
             goal = torch.cat((uv.flatten(1), uv_valid.float()), dim=-1)
         else:
             goal = torch.cat((uv, torch.ones_like(uv[:, :1]), uv.new_zeros(uv.shape[0], 3)), dim=-1)
-        past = model.vlm_termination_from_image_tokens(memory[r], state[r], code, goal)
+        start_kwargs = {}
+        if getattr(config, "vlm_termination_start_proprio", False):
+            start_kwargs["start_state"] = batch[PAST_START_STATE_NORMALIZED].to(logits.device)[r, s]
+        past = model.vlm_termination_from_image_tokens(memory[r], state[r], code, goal, **start_kwargs)
         extra_target, extra_valid = termination_targets(
             batch[PAST_DISTANCE].to(logits.device)[r, s], sigma=config.vlm_termination_target_sigma,
             post_end_steps=config.vlm_termination_post_end_steps,

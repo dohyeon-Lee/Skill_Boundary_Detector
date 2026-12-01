@@ -82,7 +82,8 @@ def load_configuration(args):
     local = yaml.safe_load(args.config.read_text()) or {}
     global_config = yaml.safe_load(GLOBAL_CONFIG_PATH.read_text())
     selected = global_config['droid_dataset']
-    source = selected['sources'].get(args.dataset or selected['name'], {})
+    registry = runpy.run_path(str(ROOT / 'lerobot/skillVLA/droid/configs/src/dataset_registry.py'))
+    source = registry['source_definition'](selected['sources'], args.dataset or selected['name'])
     if local.get('source_format', source.get('source_format')) == 'realworld_lerobot':
         from prepare_realworld import load_settings as load_realworld
         return load_realworld(args.config, args.dataset, args.group)
@@ -156,8 +157,22 @@ def queue(args, cfg, plan, runner):
     return code
 
 
+def download_on_login(cfg, workers):
+    """Finish and verify HF input before requesting conversion resources."""
+    from hf_source import HubSource
+    print(f'Yonsei login-host HF download (no Slurm job): {cfg["raw_root"]}', flush=True)
+    manifest = HubSource(cfg['hf_source']).download(cfg['raw_root'], workers=workers)
+    size = sum(entry['size'] for entry in manifest['files'])
+    print(f'HF download verified: {len(manifest["files"])} files / {size} bytes; '
+          'requesting a CPU job for conversion only.', flush=True)
+
+
 def queue_yonsei(args, cfg, plan):
-    """Submit one CPU-only conversion; no GPU resource or local corpus transfer."""
+    """Download on login first, then submit only conversion as one CPU job."""
+    # A timeout, checksum error or ENOSPC must fail before any job is submitted.
+    # HubSource retains its pinned revision, completed files and Range partials.
+    if args.download and not args.verify:
+        download_on_login(cfg, plan['workers'])
     capsule = ROOT / '.cache/droid_conversions' / uuid.uuid4().hex
     capsule.mkdir(parents=True, mode=0o700)
     config = capsule / 'dataset_config.yaml'
@@ -174,8 +189,6 @@ def queue_yonsei(args, cfg, plan):
     if excluded:
         command.append('--exclude=' + (','.join(excluded) if isinstance(excluded, list) else str(excluded)))
     command.extend([str(HERE / 'prepare_cpu_job.sh'), str(config), str(plan['cpu_budget'])])
-    if args.download:
-        command.append('--download')
     if args.verify:
         command.append('--verify')
     # The shared Yonsei sbatch recorder tracks this actual job through completion.

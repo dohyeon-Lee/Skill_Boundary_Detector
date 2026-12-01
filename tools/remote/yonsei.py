@@ -271,6 +271,17 @@ def resolve_settings(script, args, env, root=ROOT):
                 exports[key.lower()] = json.loads(value)
             except (ValueError, TypeError):
                 exports[key.lower()] = value
+    # DP/eval stores its large episode manifest in a JSON file rather than an
+    # environment variable. Inspect that payload here so its dataset and model
+    # travel with the launch, just like inline settings from other evaluators.
+    if exports.get('dp_ablation_settings_file'):
+        payload_path = Path(exports['dp_ablation_settings_file']).resolve()
+        if not payload_path.is_relative_to(root.resolve()):
+            raise ValueError('DP evaluation settings file must be inside the project')
+        payload = json.loads(payload_path.read_text())
+        if not isinstance(payload, dict):
+            raise ValueError('DP evaluation settings must be a JSON mapping')
+        exports['dp_ablation_settings_json'] = payload
     return config, exports
 
 
@@ -282,7 +293,7 @@ def configured_file_inputs(config, root=ROOT):
     def walk(value):
         if isinstance(value, dict):
             for k,v in value.items():
-                if k in {'stage1_component', 'skill_aux_component'} or k.endswith(('_root', '_root_override')) or any(word in k.lower() for word in ('output','archive')):
+                if k in {'stage1_component', 'skill_aux_component', 'normalization_stats', 'pca_scope'} or k.endswith(('_root', '_root_override')) or any(word in k.lower() for word in ('output','archive')):
                     continue
                 walk(v)
         elif isinstance(value,list):
@@ -419,9 +430,9 @@ def portable(value, root, destination, profile, key=''):
         if 'slurm_submit_mode' in out:
             out['slurm_submit_mode'] = profile.get('slurm_submit_mode', 'sbatch')
         if 'scheduler' in out:
-            out['scheduler'] = 'slurm'
+            out['scheduler'] = profile.get('scheduler', 'slurm')
         if 'server' in out:
-            out['server'] = 'yonsei'
+            out['server'] = profile.get('server', 'yonsei')
         if key == 'slurm':
             for old, canonical in [('partition', 'train_partition'), ('qos', 'train_qos'),
                                    ('nodelist', 'train_nodelist'), ('exclude_nodes', 'train_exclude_nodes')]:
@@ -606,6 +617,13 @@ def freeze(root, destination, profile, selected, config, extra_files, settings=N
         dst.parent.mkdir(parents=True, exist_ok=True)
         if src.suffix in {'.yaml', '.yml'} and TREE in rel.parents and 'servers' not in rel.parts:
             data = yaml.safe_load(src.read_text())
+            if src == config and settings and settings.get('eval_output_family'):
+                # Keep the source-side organized path when the remote checkout
+                # has no output_locations.json or pre-existing results.
+                output = Path(settings['eval_out_dir'])
+                base = next(parent for parent in output.parents
+                            if parent.name in {'outputs', 'attention_outputs'})
+                data['_resolved_eval_output_relative'] = output.relative_to(base).as_posix()
             if src == config and settings and settings.get('droid_prepare_settings'):
                 # Resolve the source selection at launch. Do not copy local raw
                 # data or let a later global selection change this CPU job.
@@ -675,6 +693,8 @@ def evaluation_spec(script, settings, root):
     labels = [m['label'] for m in models] if isinstance(models, list) else []
     spec = {'output': relative.as_posix(), 'tasks': tasks if isinstance(tasks, list) else [],
             'labels': labels or ['eval'], 'episodes': int(settings.get('n_episodes') or 0)}
+    if settings.get('eval_output_family'):
+        spec['backbone'] = settings['eval_output_family']
     if settings.get('abc_eval_output_dir'):
         spec['kind'] = 'abc'
     elif '/mimicgen/' in script.as_posix() and '/train_pi05/' in script.as_posix():
@@ -705,6 +725,15 @@ def launch(script, args, root=ROOT, env=None):
     host, base = endpoint(profile, env)
     exported = selectors(env)
     config, settings = resolve_settings(script, args, exported, root)
+    if ('/droid/configs/train_pi05/' in relative.as_posix() and '/eval/' not in relative.as_posix()
+            and not plan_only and not check_only):
+        # Portable idle masks are computed where the original DROID H5 files
+        # live. Coffee derives commands from its preserved target/state pairs.
+        # No raw dataset is copied to Yonsei, and this never submits a GPU job.
+        _, resolver, _ = config_and_resolver(script, args, exported, root)
+        run([str(root / '.venv/bin/python'), str(resolver), '--config', str(config),
+             '--prepare-inputs', '--check'], cwd=root,
+            env={**os.environ, **exported, 'PYTHONPATH': str(root / 'lerobot/src')})
     preparation = preparation_spec(settings, root)
     # A download recipe fetches HF on Yonsei; local raw/partial/converted trees
     # are never implicit upload inputs, including explicit paths in its YAML.
@@ -841,23 +870,32 @@ def launch(script, args, root=ROOT, env=None):
     # Small banks/references live alongside code, outside the root data links.
     links += [n for n in names if not n.startswith(('dataset','outputs','models','third_party','libero_original_dataset'))]
     started = rpc(host, base, 'start', work=work, links=links, manifest=manifest)
-    (audit/'remote.json').write_text(json.dumps(started,indent=2))
-    # Collection is supervised locally and survives terminal/UI closure.
-    if (manifest['evaluation'] or manifest.get('training') or preparation) and not manifest['dry_run']:
-        sys.path.insert(0, str(root))
-        from tools.remote.desk import ensure_daemon
-        ensure_daemon(root)
+    # Remote execution is already committed. Always expose its identity before
+    # optional local bookkeeping so an ENOSPC cannot invite duplicate submission.
     print('Yonsei launch: ' + work, flush=True)
     print('Log: ssh ' + shlex.quote(host) + ' ' + shlex.quote('tail -f ' + shlex.quote(started['log'])), flush=True)
-    # Surface immediate configuration/submission failures without attaching the SSH
-    # session to a long preprocessing task or a pending srun allocation.
-    for _ in range(8):
-        result = rpc(host, base, 'status', work=work)
-        (audit/'status.json').write_text(json.dumps(result['status'],indent=2))
-        if result['status'].get('state') in {'COMPLETED','FAILED'}:
-            print(result['log'])
-            return int(result['status'].get('exit_code', 1))
-        time.sleep(1)
+    try:
+        (audit/'remote.json').write_text(json.dumps(started,indent=2))
+        # Collection is supervised locally and survives terminal/UI closure.
+        if (manifest['evaluation'] or manifest.get('training') or preparation) and not manifest['dry_run']:
+            sys.path.insert(0, str(root))
+            from tools.remote.desk import ensure_daemon
+            ensure_daemon(root)
+        # Surface immediate configuration/submission failures without attaching
+        # SSH to a long preprocessing task or a pending allocation.
+        for _ in range(8):
+            result = rpc(host, base, 'status', work=work)
+            (audit/'status.json').write_text(json.dumps(result['status'],indent=2))
+            if result['status'].get('state') in {'COMPLETED','FAILED'}:
+                print(result['log'])
+                return int(result['status'].get('exit_code', 1))
+            time.sleep(1)
+    except (OSError, subprocess.CalledProcessError) as error:
+        print('Yonsei remote launcher has already started. Local monitoring/status update failed: '
+              + str(error) + '. Do not resubmit; inspect the remote log above. '
+              'Automatic result collection may require restoring the local monitor.',
+              file=sys.stderr, flush=True)
+        return 0  # Dispatch succeeded; remote completion is not yet confirmed.
     print('Remote launcher is running; follow the log above.')
     return 0
 

@@ -97,6 +97,56 @@ def source(tmp_path):
     return cfg, arrays
 
 
+def test_source_frame_parallel_hf_matrix_columns_preserve_values(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from datasets import Array2D, Features, Value
+    arrays = {'episode_index': [0, 0, 1, 1], 'frame_index': [0, 1, 0, 1],
+              'index': [0, 1, 2, 3], 'timestamp': [0., 1 / 15, 0., 1 / 15],
+              'matrix': np.arange(4 * 4 * 4).reshape(4, 4, 4).tolist()}
+    features = Features({key: Value('float64' if key == 'timestamp' else 'int64')
+                         for key in arrays if key != 'matrix'})
+    features['matrix'] = Array2D(shape=(4, 4), dtype='float64')
+    pq.write_table(pa.Table.from_pydict(arrays, schema=features.arrow_schema), tmp_path / 'frames.parquet')
+    info = {'data_path': 'frames.parquet', 'fps': 15}
+    def read(index):
+        episode = {'data/chunk_index': 0, 'data/file_index': 0, 'episode_index': index,
+                   'length': 2, 'dataset_from_index': index * 2, 'dataset_to_index': index * 2 + 2}
+        _, frame = realworld.source_frame(tmp_path, info, episode)
+        np.testing.assert_array_equal(np.asarray(frame['matrix'].tolist()),
+                                      np.asarray(arrays['matrix'])[index * 2:index * 2 + 2])
+        assert frame['matrix'].dtype == np.dtype('O')
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(read, [0, 1] * 8))
+
+
+def test_state_only_dp_does_not_send_preserved_geometry_through_worker_ipc(source, tmp_path):
+    from lerobot.datasets.factory import make_dataset
+    from torch.utils.data import DataLoader
+    cfg, _ = source
+    cfg['action_mode'] = 'joint_velocity'
+    info, selected, excluded, hashes = realworld.discover(cfg)
+    converted = realworld.convert(cfg, info, selected, excluded, hashes)
+    configs = ROOT / 'lerobot/skillVLA/droid/configs'
+    train = __import__('runpy').run_path(str(configs / 'train_skills/src/train_skills_config.py'))
+    config = train['load_config'](configs / 'train_skills/DP/dp_config.yaml')
+    config.update(project_root=str(tmp_path), dataset_root=str(converted.parent),
+        source_dataset=converted.name, target_dataset='joint_view', dp_device='cpu',
+        dp_n_obs_steps=2, dp_future_action_horizon=2)
+    config['droid_dataset']['group'] = 'all'
+    plan = train['resolve'](config, 'DP')
+    train['VIEW']['prepare_joint_view'](plan['source_dataset'], plan['dataset'])
+    dataset = make_dataset(train['build_dp_config'](config, plan))
+    row = dataset[0]
+    assert row['action'].shape == (2, 8) and row['observation.state'].shape == (2, 8)
+    assert not any(key.startswith('source.') or 'camera_' in key or 'derived.' in key for key in row)
+    for batch in DataLoader(dataset, batch_size=2, num_workers=2, multiprocessing_context='spawn', prefetch_factor=4):
+        assert batch['action'].shape[1:] == (2, 8)
+    import pyarrow.parquet as pq
+    original_columns = pq.read_schema(next((converted / 'data').rglob('*.parquet'))).names
+    assert 'source.action.recorded' in original_columns
+    assert 'observation.camera_intrinsics.wrist_left' in original_columns
+
+
 def test_realworld_keeps_position_actions_eef_and_dynamic_calibration(source):
     cfg, original = source
     hashes = {path: realworld.sha256(path) for path in Path(cfg['raw_root']).rglob('*') if path.is_file()}
@@ -130,6 +180,30 @@ def test_realworld_keeps_position_actions_eef_and_dynamic_calibration(source):
     registry = __import__('runpy').run_path(str(ROOT / 'lerobot/skillVLA/droid/configs/src/dataset_view.py'))
     with pytest.raises(ValueError, match='no recorded EEF'):
         registry['prepare_view'](output, output.with_name('wrong_eef'), mode='delta_pose')
+
+
+def test_official_rectangular_storage_preserves_calibration_and_model_letterbox(source):
+    from camera_geometry import resize_geometry, resize_rgb
+    from PIL import Image
+    defaults = yaml.safe_load((BASE / 'dataset_config.yaml').read_text())
+    assert defaults['image_size'] == [180, 320]
+    # A 16:9 source fills the stored image; padding belongs to model preprocessing.
+    rh, rw, top, left, transform = resize_geometry(1280, 720, [180, 320])
+    assert (rh, rw, top, left) == (180, 320, 0, 0)
+    np.testing.assert_allclose(transform, [[.25, 0, -.375], [0, .25, -.375], [0, 0, 1]])
+    image = np.random.default_rng(42).integers(0, 256, (72, 128, 3), dtype=np.uint8)
+    np.testing.assert_array_equal(resize_rgb(image, [18, 32]),
+        np.asarray(Image.fromarray(image).resize((32, 18), resample=Image.Resampling.BICUBIC)))
+    cfg, original = source
+    cfg['image_size'] = [24, 32]  # fixture is 4:3; storage supports non-square videos
+    info, episodes, excluded, inputs = realworld.discover(cfg)
+    output = realworld.convert(cfg, info, episodes, excluded, inputs)
+    result = realworld.verify(output, decode=True)
+    assert result['features']['observation.images.image']['shape'] == [24, 32, 3]
+    with np.load(output / 'meta/droid/episodes/000000.npz') as geometry:
+        np.testing.assert_allclose(geometry['exterior_1.intrinsics'], [[20, 0, 16], [0, 20, 12], [0, 0, 1]])
+    frame = pd.concat([pd.read_parquet(p) for p in sorted((output / 'data').rglob('*.parquet'))])
+    np.testing.assert_array_equal(np.stack(frame.action), original['action'])
 
 
 def test_droid_velocity_is_target_minus_same_frame_state_not_temporal_derivative(source):
@@ -169,6 +243,49 @@ def test_cli_selects_coffee_without_changing_active_droid_dataset():
     assert cfg['recorded_action_space'] == 'joint_position' and cfg['source_format'] == 'realworld_lerobot'
     assert cfg['cameras'] == ['exterior_1', 'wrist']
     assert global_file.read_bytes() == before
+
+
+def test_play_selection_freezes_all_episodes_and_quality_without_changing_global(tmp_path):
+    global_file = ROOT / 'lerobot/skillVLA/droid/configs/global_config.yaml'
+    before = global_file.read_bytes()
+    cfg = launcher.load_configuration(launcher.arguments(['--dataset', 'play_data', '--download', '--dry-run']))
+    assert cfg['hf_source']['path'] == 'dataset_realworld/play_data/success/lerobot'
+    assert Path(cfg['raw_root']) == ROOT / cfg['hf_source']['path']
+    assert Path(cfg['output_path']) == ROOT / 'dataset_DROID/play_data'
+    assert cfg['cameras'] == ['exterior_1', 'wrist']
+    assert cfg['action_mode'] == 'joint_velocity' and cfg['recorded_action_space'] == 'joint_position'
+    frozen = launcher.snapshot_settings(cfg, 8)
+    assert frozen['success_only'] is False
+    assert frozen['image_size'] == [180, 320] and frozen['video_crf'] == 18
+    # An explicit conversion override still wins over the source default.
+    override = tmp_path / 'dataset.yaml'
+    settings = yaml.safe_load((BASE / 'dataset_config.yaml').read_text())
+    override.write_text(yaml.safe_dump({**settings, 'success_only': True}))
+    assert realworld.load_settings(override, dataset='play_data')['success_only'] is True
+    assert realworld.load_settings(BASE / 'dataset_config.yaml', dataset='coffee_making')['success_only'] is True
+    assert global_file.read_bytes() == before
+
+
+def test_play_without_task_success_labels_keeps_full_trajectories(source):
+    cfg, original = source
+    path = next((Path(cfg['raw_root']) / 'data').rglob('*.parquet'))
+    table = pq.read_table(path).drop(['success'])
+    pq.write_table(table, path)
+    info_path = Path(cfg['raw_root']) / 'meta/info.json'
+    metadata = json.loads(info_path.read_text())
+    del metadata['features']['success']
+    info_path.write_text(json.dumps(metadata))
+    cfg.update(success_only=False, action_mode='joint_velocity')
+    info, episodes, excluded, inputs = realworld.discover(cfg)
+    assert len(episodes) == 2 and not excluded
+    output = realworld.convert(cfg, info, episodes, excluded, inputs)
+    verified = realworld.verify(output, decode=True)
+    assert verified['total_episodes'] == 2 and verified['total_frames'] == len(original['action'])
+    frame = pd.concat([pd.read_parquet(p) for p in sorted((output / 'data').rglob('*.parquet'))])
+    np.testing.assert_array_equal(np.stack(frame['source.action.recorded']), original['action'])
+    cfg['success_only'] = True
+    with pytest.raises(ValueError, match='success_only requires recorded success flags'):
+        realworld.discover(cfg)
 
 
 def test_hf_range_resume_and_checksum_before_publication(tmp_path, monkeypatch):

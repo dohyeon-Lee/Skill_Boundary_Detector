@@ -7,6 +7,7 @@ camera coordinates into the robot base frame; projection uses its inverse.
 from __future__ import annotations
 
 import numpy as np
+from PIL import Image
 from scipy.spatial.transform import Rotation
 
 
@@ -50,6 +51,18 @@ def resize_geometry(source_width, source_height, output_size, mode='letterbox'):
     transform = np.array([[sx, 0, left + (sx-1)/2],
                           [0, sy, top + (sy-1)/2], [0, 0, 1]], dtype=np.float64)
     return resized_height, resized_width, top, left, transform
+
+
+def resize_rgb(rgb, output_size, mode='letterbox'):
+    """OpenPI DROID uses Pillow BICUBIC; keep RGB and calibration geometry equal."""
+    height, width = output_size
+    rh, rw, top, left, _ = resize_geometry(rgb.shape[1], rgb.shape[0], output_size, mode)
+    resized = np.asarray(Image.fromarray(rgb).resize((rw, rh), resample=Image.Resampling.BICUBIC))
+    if (rh, rw) == (height, width):
+        return resized
+    canvas = np.zeros((height, width, 3), dtype=np.uint8)
+    canvas[top:top+rh, left:left+rw] = resized
+    return canvas
 
 
 def intrinsics(entry, source_width, source_height, output_size, mode='letterbox'):

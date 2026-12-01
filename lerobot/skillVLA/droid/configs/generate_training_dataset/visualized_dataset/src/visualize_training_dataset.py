@@ -37,6 +37,7 @@ def main():
     parser.add_argument('--config', type=Path, default=VISUALIZED_DIR / 'visualized_dataset_config.yaml')
     parser.add_argument('--dry-run', action='store_true')
     parser.add_argument('--list-tasks', action='store_true')
+    parser.add_argument('--dataset', help='Converted dataset folder to preview; does not change the global training selection')
     args = parser.parse_args()
     module, settings = shared_visualizer()
     # External configs (e.g. a smoke run in .cache) still use DROID defaults.
@@ -44,6 +45,8 @@ def main():
     config = {**settings._load_global(global_path), **(yaml.safe_load(args.config.read_text()) or {})}
     config = runpy.run_path(str(ROOT / 'lerobot/skillVLA/droid/configs/src/dataset_registry.py'))['configure'](config)
     config.setdefault('dataset', config.get('source_dataset'))
+    if args.dataset:
+        config['dataset'] = args.dataset
     local = config.setdefault('visualize', {})
     if isinstance(local.get('output'), str):
         local['output'] = local['output'].replace('{source_dataset}', config['dataset'])

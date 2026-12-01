@@ -50,6 +50,15 @@ def test_vlm_termination_and_layerwise_experiments_have_distinct_saved_contracts
     assert '_noproprio_termbn_detach_' in detached_head['pt_run_name']
     assert detached_head['pt_run_name'] not in {x['pt_run_name'] for x in (baseline, head, layers, last)}
     assert detached_head['dual_fullskill_readout'] == 'middle'
+    detached['vlm_termination'] = {'start_proprio': True}
+    with_start = build_settings(detached)
+    assert with_start['vlm_termination_start_proprio']
+    assert '_termstartproprio' in with_start['pt_run_name']
+    assert with_start['pt_run_name'] != detached_head['pt_run_name']
+    detached['bspline'] = {'gripper_action': True}
+    with pytest.raises(ValueError, match='gripper-action'):
+        build_settings(detached)
+    detached.pop('bspline')
     detached['vlm_termination'] = {'enabled': False}
     with pytest.raises(ValueError, match='termbn_detach'):
         build_settings(detached)

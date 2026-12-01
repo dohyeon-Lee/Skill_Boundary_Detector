@@ -190,7 +190,7 @@ def build_settings(config: dict, *, validate: bool = True) -> dict:
             "max_samples": max_samples,
         },
         "resume": bool(config.get("resume", True)),
-        "output_dir": str(EVAL_DIR / "outputs_xyz_head" / output_name),
+        "output_dir": str(EVAL_DIR / "support/diagnostics/xyz_head" / output_name),
         "slurm": {
             "partition": ",".join(partitions),
             "qos": str(

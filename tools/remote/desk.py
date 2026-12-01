@@ -73,6 +73,29 @@ def destination(root, receipt, manifest):
         parent.resolve().relative_to(root.resolve())
     name = relative.name if manifest.get('preparation') or relative.name.endswith('_yonsei') else relative.name + '_yonsei'
     target = parent / name
+    # Existing receipts still describe the original remote source path. Resolve
+    # only their local destination after SkillVLA PT/FT results are reorganized.
+    parts = relative.parts
+    if (not manifest.get('preparation') and 'train_skillVLA' in parts
+            and 'libero' in parts and 'outputs' in parts
+            and any(stage in parts for stage in ('PT', 'FT'))):
+        index = parts.index('outputs')
+        output_root = root.joinpath(*parts[:index + 1])
+        locations = load(output_root / 'output_locations.json', {}).get('locations', {})
+        mapped = locations.get(name)
+        if mapped:
+            candidate = output_root / mapped
+            candidate.resolve().relative_to(output_root.resolve())
+            target = candidate
+            parent = candidate.parent
+        elif len(parts) == index + 2:
+            family = spec.get('backbone') or (
+                'groot' if 'groot' in relative.name.lower()
+                or any('groot' in label.lower() for label in spec.get('labels', [])) else 'pi05')
+            if family not in {'groot', 'pi05'}:
+                raise ValueError('Invalid SkillVLA evaluation backbone')
+            parent = output_root / family
+            target = parent / name
     # Keep existing local results, including other Yonsei attempts of the same run.
     owner = load(target / 'yonsei_origin.json', {})
     local_partial = bool(manifest.get('preparation')) and target.with_name('.' + target.name + '.building').exists()

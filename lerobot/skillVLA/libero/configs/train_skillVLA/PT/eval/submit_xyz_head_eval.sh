@@ -39,10 +39,11 @@ fi
 source "${CONFIG_LIB}/src/submit_job.sh"
 source "${CONFIG_LIB}/src/snapshot_config.sh"
 "${PYTHON}" "${SCRIPT_DIR}/src/xyz_head_eval_config.py" --config "${CONFIG_PATH}"
+export SBD_CONFIG_SNAPSHOT_ROOT="${SCRIPT_DIR}/support/.config_snapshots"
 CONFIG_PATH="$(snapshot_config "${CONFIG_PATH}")"
 eval "$("${PYTHON}" "${SCRIPT_DIR}/src/xyz_head_eval_config.py" --config "${CONFIG_PATH}" --shell)"
 
-mkdir -p "${SCRIPT_DIR}/logs"
+mkdir -p "${SCRIPT_DIR}/support/logs"
 SBATCH_ARGS=(
   --job-name=S1xyz
   --cpus-per-task="${XYZ_HEAD_CPUS}"
@@ -69,7 +70,7 @@ if [ "${XYZ_HEAD_WORKER_COUNT}" -le 1 ]; then
   submit_job "${SBATCH_ARGS[@]}" "${SCRIPT_DIR}/src/xyz_head_eval.sbatch"
 elif [ "$(submit_job_scheduler)" = slurm ]; then
   submit_job --array="0-$((XYZ_HEAD_WORKER_COUNT - 1))%${XYZ_HEAD_WORKER_COUNT}" \
-    --output=logs/%x_%A_%a.out --error=logs/%x_%A_%a.err \
+    --output=support/logs/%x_%A_%a.out --error=support/logs/%x_%A_%a.err \
     "${SBATCH_ARGS[@]}" "${SCRIPT_DIR}/src/xyz_head_eval.sbatch"
 else
   for ((worker=0; worker<XYZ_HEAD_WORKER_COUNT; worker++)); do

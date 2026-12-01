@@ -871,3 +871,38 @@ def test_historical_readout_and_attention_heads_are_not_silently_changed(monkeyp
         torch.testing.assert_close(value, restored.state_dict()[key], rtol=0, atol=0)
     with pytest.raises(ValueError, match="bottleneck/readout revision mismatch"):
         SkillExpertPolicy.from_pretrained(tmp_path, config=policy_config())
+
+
+@pytest.mark.parametrize('variant', ['groot_integrate', 'groot_seperate'])
+def test_private_start_proprio_preserves_groot_banks_and_detaches_inputs(monkeypatch, variant):
+    from dataclasses import replace
+    config = replace(policy_config(), skillvla_backbone=variant)
+    baseline = tiny(monkeypatch, options=config)
+    model = tiny(monkeypatch, options=replace(config, vlm_termination_start_proprio=True))
+    shared = dict(baseline.named_parameters())
+    for name, value in model.named_parameters():
+        if name in shared:
+            torch.testing.assert_close(value, shared[name], atol=0, rtol=0)
+    start = torch.randn(2, 8, requires_grad=True)
+    model._termination_start_state = start
+    images = [torch.rand(2, 3, 32, 32) for _ in range(2)]
+    code, uv = torch.tensor([1, 4]), torch.zeros(2, 2)
+    # Native training crops/front-end dropout must use the same draws when
+    # checking that the new private Term input leaves VSA outputs unchanged.
+    rng = torch.random.get_rng_state()
+    expected, _ = baseline.observe(images, code, uv)
+    torch.random.set_rng_state(rng)
+    actual, _ = model.observe(images, code, uv)
+    for a, b in zip(actual, expected):
+        torch.testing.assert_close(a, b, atol=0, rtol=0)
+    logits, memory = model.take_vlm_termination_outputs()
+    goal = torch.zeros(2, 6)
+    deployed = model.vlm_termination_from_image_tokens(memory, None, code, goal, start_state=start)
+    torch.testing.assert_close(logits, deployed, atol=0, rtol=0)
+    changed = model.vlm_termination_from_image_tokens(memory, None, code, goal, start_state=start + 2)
+    assert not torch.allclose(changed, logits)
+    logits.square().mean().backward()
+    assert model.vlm_termination_bottleneck.start_encoder[0].weight.grad.abs().sum() > 0
+    assert start.grad is None
+    assert all(p.grad is None for name, p in model.named_parameters()
+               if not name.startswith('vlm_termination_bottleneck.'))

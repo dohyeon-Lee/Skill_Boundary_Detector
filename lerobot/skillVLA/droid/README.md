@@ -1,9 +1,10 @@
 # DROID data preparation and skill training
 
-This workflow converts **existing local raw DROID** episodes to LeRobot v3.
-It does not download data, allocate GPUs, or change source files. The current
-source is a public DROID success subset, not robot demonstrations collected by
-this project. LIBERO, ABC and MimicGen data/configurations stay separate.
+This workflow converts **existing local raw DROID** episodes and registered
+realworld LeRobot recordings to our LeRobot v3 training format. Realworld
+sources also support authenticated HF download and Yonsei CPU conversion.
+The public DROID success subset and our coffee/play recordings remain separate
+named datasets. LIBERO, ABC and MimicGen data/configurations stay separate.
 
 ```text
 droid/
@@ -23,11 +24,47 @@ droid/
         │   ├── dataset_config.yaml
         │   ├── prepare_dataset.sh
         │   └── src/          # converter, geometry, existing-allocation launcher
+        ├── filtering/       # separate converted coffee pause-filtered dataset, CPU only
         └── visualized_dataset/
             ├── visualized_dataset_config.yaml
             ├── visualize_training_dataset.sh
             └── src/visualize_training_dataset.py
 ```
+
+Optional converted-coffee pause removal is documented in
+[`configs/generate_training_dataset/filtering/README.md`](configs/generate_training_dataset/filtering/README.md).
+It creates a separate dataset and compresses time; it does not change the
+active training source or the existing training-start-only idle filter.
+
+Converted RGB defaults to **320×180**, with Pillow BICUBIC resizing, matching
+OpenPI's DROID conversion example. A 16:9 source fills this canvas; other aspect
+ratios keep centred padding and matching camera intrinsics. The pi05 loader
+then pads/resizes to **224×224** at model input. H.264 CRF18 is our storage
+quality setting; pause filtering keeps the stored resolution and uses CRF18.
+Raw recordings remain unchanged. Existing conversions require a separate
+validated rebuild before replacing them; editing the YAML alone does not
+rewrite a dataset.
+
+## Realworld play recordings
+
+`play_data` uses `dataset_realworld/play_data/success/lerobot` in the private
+HF dataset repository `Dohyeon-Lee-02/SkillVLA`. It stores converted output in
+`dataset_DROID/play_data`, preserving both exterior/wrist cameras, original
+joint targets, measured EEF poses and camera calibration. Its source selection
+keeps whole play trajectories without requiring task-success labels. Other
+sources keep the success-only default.
+
+```bash
+cd lerobot/skillVLA/droid/configs/generate_training_dataset/download_dataset
+./prepare_dataset.sh --dataset play_data --download --dry-run
+./prepare_dataset.sh --dataset play_data --download --yonsei --workers 8
+```
+
+The Yonsei command first downloads on the login host, then submits CPU conversion
+and returns verified converted data to the lab server. It uses the same 320×180
+BICUBIC/CRF18 storage settings above. `--dataset` does not change the global
+training selection; to use the converted play recordings later, select
+`droid_dataset.name: play_data` and `group: all` in `global_config.yaml`.
 
 ## DP → SBD → FSQ
 
@@ -110,6 +147,10 @@ the fullskill target is EEF pose6 + that command. Joint proprio is never used
 as XYZ. UV uses resized/letterboxed camera intrinsics and per-episode exterior
 calibration without mirroring DROID images. The shared historical LIBERO
 projector's mirror is canceled in the stored camera matrix.
+
+Ordinary pi05 PT/FT (without SkillVLA or FSQ labels) is available in
+[`configs/train_pi05`](configs/train_pi05/README.md), with `pi05_droid` warm-start,
+global dataset/group selection and `--yonsei` submission.
 
 PT initializes VSA VLM (SigLIP + Gemma) and Action Expert from the
 [official LeRobot pi05_droid conversion](https://huggingface.co/lerobot/pi05_droid),
@@ -421,11 +462,15 @@ To run the selected coffee source on Yonsei instead:
 The shared remote launcher freezes current code and the resolved source/action
 settings; a Git commit/push/pull is not required. It uploads no local raw,
 partial, or converted dataset. Yonsei downloads HF directly using **Yonsei's own
-HF login**. Conversion runs as one CPU-only `sbatch` job using `cpu_partition`,
+HF login** on the login host, without a Slurm job. Only after all source files
+pass size/checksum verification does conversion request one CPU-only `sbatch`
+job using `cpu_partition`,
 `cpu_qos` and `cpu_account` from `servers/yonsei.yaml`, with
 `workers * encoder_threads` CPUs, at least 16 GiB RAM (2 GiB per worker), and an
 8-hour limit. No GPU is requested. Lab `--JOB_ID` selectors are rejected for
 remote preparation; use `--workers N` to choose parallelism.
+Download failures (including ENOSPC) never submit a conversion job. Successful
+files and partial downloads are retained for a later invocation to resume.
 
 Original HF downloads and completed conversions persist in the main Yonsei
 workspace, outside per-launch code snapshots. Locks and completed-episode caches

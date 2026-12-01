@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import numpy as np
 
-STAGES = ('DP', 'FSQ', 'PT_VSA', 'PT_PRED', 'PT_TERM', 'FT_VSA', 'FT_PRED', 'FT_TERM')
+STAGES = ('DP', 'FSQ', 'PT_VSA', 'PT_PRED', 'PT_TERM', 'FT_VSA', 'FT_PRED', 'FT_TERM', 'PT_PI05', 'FT_PI05')
 RULE = {'name': 'openpi_droid_nonidle_v1', 'velocity_difference_threshold': 1e-3,
         'min_idle_frames': 7, 'min_nonidle_frames': 16, 'trim_range_end_frames': 10}
 
@@ -20,7 +20,7 @@ def validate_settings(config):
         raise ValueError('DROID idle filtering requires workflow_domain: droid')
     switches = config.get('idle_filter', {})
     if not isinstance(switches, dict):
-        raise ValueError('idle_filter must map the eight training stage names to true/false')
+        raise ValueError('idle_filter must map the supported training stage names to true/false')
     unknown = set(switches) - set(STAGES)
     if unknown:
         raise ValueError(f'Unknown idle_filter stages: {sorted(unknown)}; choose {STAGES}')

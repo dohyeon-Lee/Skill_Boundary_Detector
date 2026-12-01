@@ -9,6 +9,8 @@
 # Yonsei direct HF download + CPU conversion + verified return of converted data:
 # ./prepare_dataset.sh --download --yonsei
 # ./prepare_dataset.sh --download --yonsei --workers 16
+# Play data (previous single-episode download removed):
+# ./prepare_dataset.sh --dataset play_data --download --yonsei --workers 8
 # Inspect without SSH/submission: ./prepare_dataset.sh --download --yonsei-plan
 # Existing allocation: ./prepare_dataset.sh --JOB_ID --16 --dataset coffee_making --download
 # Coffee retains original joint targets and supports a derived DROID command.
@@ -16,13 +18,14 @@
 # Explicit local raw_root/calibration_root/output_name still override defaults.
 max_episodes: all            # all or a positive number, after calibration filtering
 episode_ids: []              # empty = all; otherwise explicit original DROID UUIDs
-success_only: true
+# Success-only defaults to true; play_data keeps all episodes via its source entry.
+# success_only: true         # uncomment to override the selected source's default
 missing_calibration: skip    # skip (record every exclusion) | error
 
 cameras: [exterior_1, wrist, exterior_2]  # two external views (not fixed top views) + wrist; left stereo RGB
 # Realworld sources use only their registered cameras (coffee: exterior_1 + wrist).
-image_size: [256, 256]       # [height,width]; no crop/flip; K adjusted for resize AND padding
-image_transform: letterbox  # preserve aspect ratio + centred black padding; legacy: stretch
+image_size: [180, 320]       # [height,width]; OpenPI DROID conversion size, BICUBIC resize
+image_transform: letterbox  # 16:9 sources need no padding; model applies its own 224x224 padding
 fps: 15                     # DROID control rate, not the raw MP4's 60fps header
 remove_skipped_steps: true
 empty_episode_policy: skip  # 활성 프레임 0개인 에피소드만 제외하고 manifest에 기록. error=중단
@@ -43,6 +46,6 @@ action_mode: cartesian_velocity
 realworld_action_mode: joint_velocity
 external_extrinsics: calibrated  # calibrated (GT/Pred provenance retained) | recorded
 
-workers: 4                  # independent CPU episodes; --JOB_ID --WORKERS overrides this
+workers: 8                  # independent CPU episodes; --JOB_ID --WORKERS overrides this
 encoder_threads: 1
-video_crf: 20
+video_crf: 18               # H.264 storage quality; independent of the model's 224x224 input

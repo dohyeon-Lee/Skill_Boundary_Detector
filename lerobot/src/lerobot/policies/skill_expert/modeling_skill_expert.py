@@ -2914,7 +2914,16 @@ class SkillExpertPolicy(PreTrainedPolicy):
         # In particular, a GR00T VSA can consume a pi0.5-trained skill/UV reader.
         predictor_config.skillvla_backbone = source_config.get("skillvla_backbone", "pi05")
         if predictor_config.skillvla_backbone.startswith("groot_"):
-            predictor_config.groot_base_path = source_config["groot_base_path"]
+            predictor_base = Path(source_config["groot_base_path"])
+            if not predictor_base.is_dir():
+                # Saved paths belong to the training host. Remote evaluation
+                # keeps the same pretrained assets under its own project root.
+                project = next(
+                    parent for parent in Path(__file__).resolve().parents
+                    if (parent / "lerobot/src/lerobot").is_dir()
+                )
+                predictor_base = project / "models" / predictor_base.name
+            predictor_config.groot_base_path = str(predictor_base)
         for field in _PREDICTOR_MODULE_FIELDS:
             value = _predictor_contract_value(source_config, field)
             if value is not None:
@@ -5025,7 +5034,10 @@ class SkillExpertPolicy(PreTrainedPolicy):
             code = self._training_skill_code(batch)
             goal = self._skill_delta_goal(batch, require_valid=True)
             memory = self.model._condition_tokens(self._collect_images(batch)).detach()
-        logits = self.model.vlm_termination_from_image_tokens(memory, state, code, goal)
+        self._prepare_termination_start(batch)
+        start_kwargs = ({"start_state": self.model._termination_start_state}
+                        if self.config.vlm_termination_start_proprio else {})
+        logits = self.model.vlm_termination_from_image_tokens(memory, state, code, goal, **start_kwargs)
         self.model._last_vlm_termination_logits = logits
         self.model._vlm_termination_image_tokens = memory
         loss, metrics = vlm_termination_loss(self.model, self.config, batch, state)
@@ -5045,6 +5057,7 @@ class SkillExpertPolicy(PreTrainedPolicy):
         from .vsa_top_crop import prepare_top_crop
 
         batch, self._vsa_top_crop = prepare_top_crop(batch, self.config, training=self.training)
+        self._prepare_termination_start(batch)
         if end_xyz_override is not None:
             if SKILL_END_STATE not in batch:
                 raise KeyError("Predicted XYZ conditioning requires skill_end_state metadata.")
@@ -6042,6 +6055,18 @@ class SkillExpertPolicy(PreTrainedPolicy):
             **({"batch_indices": batch_indices} if self.config.uses_dual_bottleneck else {}),
         )
 
+    def _prepare_termination_start(self, batch: dict):
+        """A private reader input; never add this state to the shared VLM prefix."""
+        self.model._termination_start_state = None
+        if not getattr(self.config, "vlm_termination_start_proprio", False):
+            return
+        start = batch.get(SKILL_START_STATE_NORMALIZED)
+        if start is None:
+            raise KeyError("Termination needs skill_start_state_normalized at the active skill's causal start")
+        if start.ndim != 2 or start.shape[-1] != 8 or not bool(torch.isfinite(start).all()):
+            raise ValueError("Termination skill-start proprio must be finite [B,8]")
+        self.model._termination_start_state = start.detach()
+
     @torch.no_grad()
     def predict_termination_probability(self, batch: dict) -> Tensor:
         """Evaluate the integrated head on current observations, without action denoising."""
@@ -6055,7 +6080,10 @@ class SkillExpertPolicy(PreTrainedPolicy):
         code = self._skill_code(batch)
         goal = self._skill_delta_goal(batch)
         memory = self.model._condition_tokens(self._collect_images(batch))
-        return self.model.vlm_termination_from_image_tokens(memory, state, code, goal).sigmoid()
+        self._prepare_termination_start(batch)
+        start_kwargs = ({"start_state": self.model._termination_start_state}
+                        if self.config.vlm_termination_start_proprio else {})
+        return self.model.vlm_termination_from_image_tokens(memory, state, code, goal, **start_kwargs).sigmoid()
 
     @torch.no_grad()
     def predict_action_chunk(self, batch: dict, **kwargs) -> Tensor:
@@ -6063,6 +6091,7 @@ class SkillExpertPolicy(PreTrainedPolicy):
         from .vsa_top_crop import prepare_top_crop
 
         batch, self._vsa_top_crop = prepare_top_crop(batch, self.config, training=False)
+        self._prepare_termination_start(batch)
         state = pad_vector(batch[OBS_STATE], self.config.max_state_dim)
         skill_code = self._skill_code(batch)
         images = self._collect_images(batch)
