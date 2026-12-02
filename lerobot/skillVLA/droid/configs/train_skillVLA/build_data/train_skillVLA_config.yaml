@@ -2,6 +2,8 @@
 # Joint and pose FSQ checkpoints both produce the same joint-velocity VLA interface.
 fsq_checkpoint: outputs_DROID/FSQ/FSQ333_contrastiveON_routeON_loss_play_data_noops_delta_pose_actual/FSQ_epoch2000.pt
 output_name: ""      # blank: derive levels, FSQ action space, epoch and dataset group
+tcp_offset_m: [0.0, 0.0, 0.150]  # EEF-local collection setting; current/end XYZ, UV and patches
+# Default output gets _tcp150; existing flange-target builds stay unchanged.
 
 slurm:
   cpus: 8

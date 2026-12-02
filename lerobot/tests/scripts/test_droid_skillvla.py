@@ -36,8 +36,13 @@ def test_fsq_build_preserves_controller_and_uses_real_eef_geometry(evaluated_mod
     for path in dataset.glob('data/**/*.parquet'):
         before = pd.read_parquet(path)
         after = pd.read_parquet(output/'skillvla'/path.relative_to(dataset))
-        for key in ('action', 'observation.state', 'observation.states.ee_state', 'frame_index'):
+        for key in ('action', 'observation.state', 'frame_index'):
             np.testing.assert_array_equal(np.stack(before[key]), np.stack(after[key]))
+        from lerobot.policies.skillVLA.calibrated_targets import tcp_pose
+        np.testing.assert_allclose(np.stack(after['observation.states.ee_state']),
+            tcp_pose(np.stack(before['observation.states.ee_state']),[0,0,.15]),atol=1e-7)
+        np.testing.assert_array_equal(np.stack(after['source.observation.states.ee_state']),
+            np.stack(before['observation.states.ee_state']))
     assert (output/'skillvla/videos').resolve() == (dataset/'videos').resolve()
     with np.load(output/'skill_initial_state.npz') as iss:
         assert iss['iss_windows'].shape[-1] == 6
@@ -46,14 +51,15 @@ def test_fsq_build_preserves_controller_and_uses_real_eef_geometry(evaluated_mod
         assert len(focus['focus_uv']) == 4
         camera = focus['camera_grounded_transform'][0]
         rows = pd.read_parquet(next((dataset/'data').rglob('*.parquet')))
-        xyz = np.stack(rows['observation.states.ee_state'])[:, :3]
+        from lerobot.policies.skillVLA.calibrated_targets import tcp_pose, project_native_points
+        xyz = tcp_pose(np.stack(rows['observation.states.ee_state']),[0,0,.15])[:, :3]
         with np.load(dataset/'meta/droid/episodes/000000.npz') as calib:
             k, pose = calib['exterior_1.intrinsics'], calib['exterior_1.camera_to_base'][0]
         proj = np.eye(4); proj[:3, :3] = k
         projected = np.c_[xyz, np.ones(len(xyz))] @ (proj @ np.linalg.inv(pose)).T
         pixels = projected[:, :2] / projected[:, 2:3]
         height, width = int(focus['image_height']), int(focus['image_width'])
-        expected = (2*np.clip(pixels, [0, 0], [width-1, height-1])/[width-1, height-1]-1).astype(np.float32)
+        expected,_,_ = project_native_points(xyz,k @ np.linalg.inv(pose)[:3],height=24,width=32,size=224)
         from lerobot.policies.skillVLA.chunk_patch_target import project_top_points
         actual, _ = project_top_points(xyz, camera, height=height, width=width)
         np.testing.assert_allclose(actual, expected, atol=1e-6)
@@ -79,6 +85,8 @@ def test_fsq_build_preserves_controller_and_uses_real_eef_geometry(evaluated_mod
     assert item[SKILL_BSPLINE_STATES].shape == (30, 7)
     assert item[SKILL_CHUNK_END_STATE].shape == (6,)
     assert item[SKILL_END_XYZ].shape == (3,)
+    assert item['skill_wrist_camera_matrix'].shape == (12,)
+    assert item['skill_patch_current_xyz'].shape == (3,)
     assert (item[SKILL_BSPLINE_STATES][:, -1] >= 0).all()
     # All components resolve from the same built dataset and frozen DROID prior.
     import yaml
@@ -155,6 +163,7 @@ def test_droid_selectable_plan_keeps_term_joint8_and_spatial_eef6(evaluated_mode
         PAST_START_STATE, PAST_START_FRAME, PAST_VALID,
     )
     from lerobot.policies.skillVLA.proprio_spline import resample_skill_proprio, resample_skill_with_gripper_action
+    from lerobot.policies.skillVLA.calibrated_targets import tcp_pose
     training = SkillVLADataset('droid/test', root=output/'skillvla', episodes=[1],
         video_backend='pyav', delta_timestamps={'action': [i/15 for i in range(15)]},
         include_predictor_start_inputs=True, bspline_skill_state_tokens=30,
@@ -178,11 +187,11 @@ def test_droid_selectable_plan_keeps_term_joint8_and_spatial_eef6(evaluated_mode
     if trajectory == 'joint_proprio':
         expected = resample_skill_proprio(np.stack(rows['observation.state'])[:length], 30, gripper_axes=(7,))
     elif trajectory == 'eef_pose':
-        measured = np.concatenate((np.stack(rows['observation.states.ee_state'])[:length],
+        measured = np.concatenate((tcp_pose(np.stack(rows['observation.states.ee_state'])[:length],[0,0,.15]),
             np.stack(rows['observation.state'])[:length, 7:8]), axis=-1)
         expected = resample_skill_proprio(measured, 30, gripper_axes=(6,))
     else:
-        expected = resample_skill_with_gripper_action(np.stack(rows['observation.states.ee_state'])[:length],
+        expected = resample_skill_with_gripper_action(tcp_pose(np.stack(rows['observation.states.ee_state'])[:length],[0,0,.15]),
             np.stack(rows['action'])[:length, 7], 30)
     np.testing.assert_allclose(actual, expected)
     # A previously ended skill must read joints at its own causal start, not ISS pose6.

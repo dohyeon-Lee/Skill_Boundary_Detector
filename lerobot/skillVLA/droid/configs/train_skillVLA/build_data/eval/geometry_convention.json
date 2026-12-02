@@ -1,0 +1,19 @@
+{
+  "tcp_source": "user supplied collection visualization settings, 2026-12-03 Asia/Seoul",
+  "tcp_offset_m": [
+    0,
+    0,
+    0.15
+  ],
+  "tcp_measured": false,
+  "eef_frame": "panda_link8/flange",
+  "source_rotation": "Euler xyz radians",
+  "converted_rotation": "rotation vector radians",
+  "extrinsic": "rectified camera_to_base",
+  "source_K": "intrinsics for source video; conversion pixel transform applied once",
+  "input_resize": "shared pi05 resize_with_pad_torch(align_corners=False)",
+  "patch_UV": "image-edge normalization after letterbox; physical point and patch bins agree",
+  "dataset_modified": false,
+  "training_modified": false,
+  "droid_ee_frame_source": "https://github.com/droid-dataset/droid/blob/main/config/panda/franka_panda.yaml"
+}

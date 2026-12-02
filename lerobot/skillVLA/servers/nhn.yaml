@@ -1,0 +1,13 @@
+# NHN GPU Hub container (no Slurm). Run submit_*.sh inside the NHN terminal.
+# Auto-detect the checkout shown below; use export SBD_SERVER=nhn for another path.
+# project_root follows the checkout. models/, dataset*/ and outputs*/ stay under it.
+# No SSH connection or remote submission is configured by this profile.
+detect:
+  - /NHNHOME/dohyeon/Skill_Boundary_Detector
+
+scheduler: local
+train_partition: local
+train_qos: ""
+train_nodelist: ""
+train_exclude_nodes: []
+hf_watch_prune_local: false

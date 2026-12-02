@@ -220,6 +220,7 @@ from .modeling_utils import (
 from .modeling_skill_predictor import FrozenVLMSkillPredictor
 from .wrist_patch_alignment import wrist_patch_alignment_loss
 from .wrist_patch_target import WristCamera, camera_for_batch, patch_labels
+from lerobot.policies.skillVLA.calibrated_targets import rectified_patch_labels
 
 log = logging.getLogger(__name__)
 
@@ -2236,7 +2237,8 @@ class SkillExpertPolicy(PreTrainedPolicy):
         size = int(self.config.dino_image_size)
         cell, _, valid = cached_training_target(
             batch, ('wrist_geometry', top_k, grid, size, wrist_logits.device),
-            lambda: patch_labels(
+            lambda: rectified_patch_labels(batch,target,grid=grid,size=size,repeat=top_k)
+            if 'skill_wrist_camera_matrix' in batch else patch_labels(
                 state[:, :3], state[:, 3:6], target, camera_for_batch(batch, repeat=top_k),
                 grid=grid, height=size, width=size,
             ),
@@ -2302,11 +2304,15 @@ class SkillExpertPolicy(PreTrainedPolicy):
         if top_k > 1:
             uv = self._repeat_top_k(uv, top_k)
             goal_valid = self._repeat_top_k(goal_valid, top_k)
+            source_focus_valid = self._repeat_top_k(source_focus_valid, top_k)
         def top_labels():
             cell_xy = torch.floor((uv + 1.0) * 0.5 * agent_grid).long().clamp(0, agent_grid - 1)
-            return cell_xy[:, 1] * agent_grid + cell_xy[:, 0], (
+            valid = (
                 goal_valid & torch.isfinite(uv).all(dim=-1) & (uv.abs() <= 1.0).all(dim=-1)
             )
+            if 'skill_wrist_camera_matrix' in batch:
+                valid = valid & source_focus_valid
+            return cell_xy[:, 1] * agent_grid + cell_xy[:, 0], valid
 
         agent_cell, agent_valid = cached_training_target(
             batch, ('top_patch_labels', top_k, agent_grid, uv_key, valid_key, agent_logits.device), top_labels,

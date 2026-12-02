@@ -591,6 +591,13 @@ class SkillVLADataset(LeRobotDataset):
                 raise ValueError("Gripper-action Bspline targets require aligned 7D actions and 8D states.")
             self._bspline_gripper_action_cache = actions[:, gripper_index].clone().contiguous()
         self._wrist_camera_mirror_x = bool(info.get("wrist_camera_mirror_x", True))
+        self._calibrated_patch_geometry = info.get('skill_patch_geometry') == 'droid_rectified_tcp_v2'
+        if self._calibrated_patch_geometry:
+            required = {'skill_wrist_camera_matrix','skill_patch_image_hw','skill_patch_current_xyz'}
+            if not required.issubset(info['features']):
+                raise ValueError('Calibrated TCP dataset lacks per-frame wrist geometry')
+            if self._foveated_vision.enabled:
+                raise ValueError('Calibrated TCP patch targets require uncropped camera images')
         iss_path = self._resolve_iss_path(info.get("skill_initial_state_path"), self.root)
         self._iss = (
             _ISSStore(iss_path)
@@ -1464,6 +1471,10 @@ class SkillVLADataset(LeRobotDataset):
         item["observation.wrist_camera_mirror_x"] = torch.tensor(
             self._wrist_camera_mirror_x, dtype=torch.bool
         )
+        if getattr(self,'_calibrated_patch_geometry',False):
+            for key in ('skill_wrist_camera_matrix','skill_patch_image_hw','skill_patch_current_xyz'):
+                if key not in item:
+                    raise KeyError(f'Calibrated TCP item is missing {key}')
         return item
 
     def _add_vlm_termination_targets(self, item, episode, frame, selected, starts, lengths, codes, episode_length):

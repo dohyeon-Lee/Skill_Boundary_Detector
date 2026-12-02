@@ -1,7 +1,7 @@
 """Encode a selected DROID FSQ and attach calibrated SkillVLA training targets.
 
 Controller action/state stay joint-velocity8/joint-position8. Spatial targets
-use measured EEF pose6, independently of the selected FSQ representation.
+use pose6 at the user-defined TCP, independently of the FSQ representation.
 Original images, calibration, frame IDs and episode IDs are never rewritten.
 """
 from __future__ import annotations
@@ -19,6 +19,9 @@ import shutil
 import sys
 
 import numpy as np
+from lerobot.policies.skillVLA.calibrated_targets import (
+    GEOMETRY_VERSION, tcp_pose, project_native_points, legacy_focus_matrix,
+)
 
 ROOT = next(p for p in Path(__file__).resolve().parents if (p / 'lerobot/src/lerobot').is_dir())
 CONFIGS = ROOT / 'lerobot/skillVLA/droid/configs'
@@ -67,37 +70,39 @@ def settings(config):
     levels = ''.join(map(str, row['levels']))
     group = config.get('droid_dataset', {}).get('group', 'all')
     suffix = '' if group == 'all' else '_' + group
-    name = config.get('output_name') or f'FSQ{levels}_{row["action_space"]}_{int(match[1])}_pt{suffix}'
+    offset = np.asarray(config.get('tcp_offset_m', [0.,0.,.150]),dtype=float)
+    if offset.shape != (3,) or not np.isfinite(offset).all():
+        raise ValueError('tcp_offset_m must contain three finite metre values')
+    tcp_tag = 'tcp150' if np.array_equal(offset,[0.,0.,.150]) else 'tcp_'+'_'.join(f'{v*1000:g}' for v in offset)
+    name = config.get('output_name') or f'FSQ{levels}_{row["action_space"]}_{int(match[1])}_pt{suffix}_{tcp_tag}'
     name = FSQ_PLAN['folder'](name)
     output = project / config['dataset_root'] / 'skillvla' / config['target_dataset'] / name
-    return dict(row, output=str(output), output_name=name,
+    return dict(row, output=str(output), output_name=name, tcp_offset_m=offset.tolist(), target_image_size=224,
         cpus=plan['cpus'], memory=plan['memory'], time=plan['time'],
         partition=plan['partition'], qos=plan['qos'], nodelist=plan['nodelist'], exclude=plan['exclude'])
 
 
 def camera_matrix(dataset, episode):
-    """Embed a native, letterbox-adjusted pinhole camera in the shared projector.
+    """Compatibility matrix yielding edge-normalized 224-input UV, without mirroring."""
+    native, height, width = native_camera_matrix(dataset,episode,'exterior_1','observation.images.image')
+    return legacy_focus_matrix(native[0],height=height,width=width,size=224),224,224
 
-    Its historical LIBERO x-mirror is canceled in the stored matrix, keeping
-    DROID's actual video pixels and calibrated UV completely unchanged.
-    """
+
+def native_camera_matrix(dataset, episode, camera, image_key):
+    """Rectified world/base -> stored native-video pixels, for every observation."""
     with np.load(dataset / f'meta/droid/episodes/{episode:06d}.npz', allow_pickle=False) as calibration:
-        intrinsics = np.asarray(calibration['exterior_1.intrinsics'], dtype=np.float64)
-        poses = np.asarray(calibration['exterior_1.camera_to_base'], dtype=np.float64)
+        intrinsics = np.asarray(calibration[camera+'.intrinsics'], dtype=np.float64)
+        poses = np.asarray(calibration[camera+'.camera_to_base'], dtype=np.float64)
     if poses.ndim == 2:
         poses = poses[None]
-    if not np.isfinite(poses).all() or not np.allclose(poses, poses[0], atol=1e-6):
+    if not np.isfinite(poses).all() or (camera=='exterior_1' and not np.allclose(poses, poses[0], atol=1e-6)):
         raise ValueError(f'DROID primary exterior camera must be static within episode {episode}')
     info = json.loads((dataset / 'meta/info.json').read_text())
-    shape = info['features']['observation.images.image']['shape']
+    shape = info['features'][image_key]['shape']
     height, width = (shape[:2] if shape[-1] == 3 else shape[-2:])
     if intrinsics.ndim != 2 or intrinsics.shape != (3, 3) or not np.isfinite(intrinsics).all():
         raise ValueError(f'Invalid resized DROID intrinsics: episode={episode}')
-    projection = np.eye(4)
-    projection[:3, :3] = intrinsics
-    mirror = np.eye(4)
-    mirror[0, 0], mirror[0, 2] = -1, width - 1
-    return mirror @ projection @ np.linalg.inv(poses[0]), int(height), int(width)
+    return intrinsics @ np.linalg.inv(poses)[:,:3,:], int(height), int(width)
 
 
 def projection_diagnostics(xyz, matrix, height, width):
@@ -130,7 +135,7 @@ def _build(plan, device, guard):
     import pandas as pd
     import torch
     source, output = Path(plan['dataset_dir']), Path(plan['output'])
-    contract = dict(format='droid_skillvla_v1', fsq_sha256=sha(plan['model_path']),
+    contract = dict(format='droid_skillvla_v2', fsq_sha256=sha(plan['model_path']),
         fsq_training_contract_sha256=sha(plan['contract_path']),
         skillset_sha256=sha(Path(plan['skillset']) / 'skillset_manifest.json'),
         source_info_sha256=sha(source / 'meta/info.json'),
@@ -138,6 +143,9 @@ def _build(plan, device, guard):
         action_space=plan['action_space'], levels=plan['levels'], episode_ids=plan['episode_ids'],
         controller_action='joint_velocity7_absolute_gripper1', controller_state='joint_position7_gripper_state1',
         spatial_state='observation.states.ee_state', spatial_rotation='rotvec',
+        spatial_frame='tcp', tcp_offset_m=plan['tcp_offset_m'], geometry=GEOMETRY_VERSION,
+        target_image_size=plan['target_image_size'], uv_normalization='image_edges_after_letterbox',
+        calibration_sha256={str(p.relative_to(source)):sha(p) for p in sorted((source/'meta/droid/episodes').glob('*.npz'))},
         videos_reencoded=False, gripper_switch_threshold=0.5)
     def check_owner(folder):
         owner = folder / 'build_contract.json'
@@ -206,9 +214,8 @@ def _build(plan, device, guard):
     if (info['fps'] != 15 or info['features']['observation.state']['shape'] != [8]
             or info['features']['action']['shape'] != [8]):
         raise ValueError('DROID SkillVLA requires the 15Hz joint-velocity8/joint-position8 view')
-    states, actions_for_jitter, numeric, idle_rows, focus, cameras = {}, {}, {}, [], [], []
+    states, actions_for_jitter, numeric, idle_rows, focus, cameras, native_cameras = {}, {}, {}, [], [], [], []
     idle = runpy.run_path(str(CONFIGS / 'src/training_filter.py'))
-    from lerobot.policies.skillVLA.chunk_patch_target import project_top_points
     count = 0
     source_files = sorted((source / 'data').rglob('*.parquet'))
     print(f'Annotating {len(source_files)} source parquet files; only selected episodes train', flush=True)
@@ -224,10 +231,21 @@ def _build(plan, device, guard):
             for key, value in cols.items():
                 rows[key] = list(value)
             rows['skill_decoder_state'] = list(primary)
+            flange = np.stack(rows['observation.states.ee_state']).astype(np.float32)
+            eef = tcp_pose(flange,plan['tcp_offset_m']).astype(np.float32)
+            rows['source.observation.states.ee_state'] = list(flange)
+            rows['observation.states.ee_state'] = list(eef)
+            wrist, wrist_h, wrist_w = native_camera_matrix(source,ep,'wrist','observation.images.wrist_image')
+            if len(wrist)==1:
+                wrist = np.broadcast_to(wrist,(len(rows),3,4))
+            if wrist.shape!=(len(rows),3,4):
+                raise ValueError(f'Wrist camera and episode frames differ: episode={ep}')
+            rows['skill_wrist_camera_matrix'] = list(wrist.astype(np.float32).reshape(len(rows),12))
+            rows['skill_patch_image_hw'] = list(np.tile([wrist_h,wrist_w],(len(rows),1)).astype(np.float32))
+            rows['skill_patch_current_xyz'] = list(eef[:,:3])
             parts.append(rows)
             if ep not in skill_map:
                 continue
-            eef = np.stack(rows['observation.states.ee_state']).astype(np.float32)
             commands = np.stack(rows['action']).astype(np.float32)
             if eef.shape != (len(rows), 6) or not np.isfinite(eef).all():
                 raise ValueError(f'DROID EEF pose6 unavailable: episode={ep}')
@@ -245,11 +263,16 @@ def _build(plan, device, guard):
             idle_rows.append((ep, keep))
             matrix, height, width = camera_matrix(source, ep)
             cameras.append((ep, matrix))
+            native, native_h, native_w = native_camera_matrix(source,ep,'exterior_1','observation.images.image')
+            native_cameras.append((ep,native[0],native_h,native_w))
             for rank, (fs, fe, _) in enumerate(skill_map[ep]):
-                start_uv, start_valid = project_top_points(eef[fs:fs+1, :3], matrix, height=height, width=width)
+                start_uv, start_valid, _ = project_native_points(eef[fs:fs+1,:3],native[0],
+                    height=native_h,width=native_w,size=height)
                 endpoint = min(fe, len(rows) - 1)
-                end_uv, end_valid = project_top_points(eef[endpoint:endpoint+1, :3], matrix, height=height, width=width)
-                raw_pixels, clipped = projection_diagnostics(eef[endpoint:endpoint+1, :3], matrix, height, width)
+                end_uv, end_valid, raw_pixels = project_native_points(eef[endpoint:endpoint+1,:3],native[0],
+                    height=native_h,width=native_w,size=height)
+                depth = np.r_[eef[endpoint,:3],1.] @ native[0][2]
+                clipped = (~end_valid) & (depth>1e-5)
                 focus.append((ep, rank, fs, fe, start_uv[0], start_valid[0], end_uv[0], end_valid[0], raw_pixels[0], clipped[0]))
         target = dataset / file.relative_to(source)
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -269,7 +292,7 @@ def _build(plan, device, guard):
         frame_index=np.concatenate([np.arange(len(m), dtype=np.int32) for _, m in idle_rows]),
         keep=np.concatenate([m for _, m in idle_rows]))
     uv = np.stack([r[6] for r in focus])
-    pixels = (uv + 1) / 2 * [width - 1, height - 1]
+    pixels = (uv + 1) / 2 * [width, height] - .5
     np.savez_compressed(work / 'skill_focus_uv.npz',
         episode_id=np.array([r[0] for r in focus], dtype=np.int32),
         skill_index=np.array([r[1] for r in focus], dtype=np.int32),
@@ -281,11 +304,16 @@ def _build(plan, device, guard):
         start_focus_valid=np.array([r[5] for r in focus]),
         camera=np.str_('exterior_1'), image_height=height, image_width=width,
         camera_episode_id=np.array([r[0] for r in cameras], dtype=np.int32),
-        camera_grounded_transform=np.stack([r[1] for r in cameras]))
+        camera_grounded_transform=np.stack([r[1] for r in cameras]),
+        projection_format=np.str_(GEOMETRY_VERSION),
+        camera_native_transform=np.stack([r[1] for r in native_cameras]),
+        camera_native_hw=np.array([[r[2],r[3]] for r in native_cameras]),
+        tcp_offset_m=np.asarray(plan['tcp_offset_m']))
     stats = json.loads((source / 'meta/stats.json').read_text())
     for key, arrays in numeric.items():
         stats[key] = attach.exact_vector_stats(np.concatenate(arrays))
     stats['skill_decoder_state'] = stats['observation.state']
+    stats['source.observation.states.ee_state'] = json.loads((source/'meta/stats.json').read_text())['observation.states.ee_state']
     atomic_json(dataset / 'meta/stats.json', stats)
     # Decode only the training exterior + wrist, retaining the third source camera on disk.
     info['features'].pop('observation.images.image2', None)
@@ -293,6 +321,9 @@ def _build(plan, device, guard):
         dim = np.asarray(values).shape[1:] or (1,)
         info['features'][key] = dict(dtype=str(np.asarray(values).dtype), shape=list(dim), names=None)
     info['features']['skill_decoder_state'] = dict(dtype='float32', shape=[8], names=None)
+    for key,shape in [('source.observation.states.ee_state',[6]), ('skill_wrist_camera_matrix',[12]),
+                      ('skill_patch_image_hw',[2]),('skill_patch_current_xyz',[3])]:
+        info['features'][key] = dict(dtype='float32',shape=shape,names=None)
     info.update(repo_id=f'droid/{output.name}', environment_type='droid',
         skill_fsq_levels=plan['levels'], skill_num_embeddings=code_count, skill_code_space_id=contract['fsq_sha256'],
         skill_eos_token_id=code_count, skill_pad_token_id=code_count+1, skill_vocab_size=code_count+2,
@@ -302,8 +333,11 @@ def _build(plan, device, guard):
         skill_jitter_distribution='half_normal', skill_initial_state_path='skill_initial_state.npz',
         skill_initial_state_window=2*pmax+1, skill_focus_uv_path='skill_focus_uv.npz',
         skill_focus_uv_camera='exterior_1', skill_focus_uv_normalization='minus_one_to_one',
+        skill_focus_uv_pixel_convention='image_edges_after_letterbox',
         skill_spatial_state_key='observation.states.ee_state', skill_gripper_action_index=7,
         skill_gripper_action_range=[0., 1.], wrist_camera_mirror_x=False, proprio_grounding='none',
+        skill_patch_geometry=GEOMETRY_VERSION, skill_spatial_frame='tcp',
+        skill_tcp_offset_m=plan['tcp_offset_m'], skill_target_image_size=224,
         droid_nonidle_path='nonidle_frames.npz', droid_nonidle_sha256=sha(work/'nonidle_frames.npz'),
         training_excluded_episode_ids=sorted(set(range(info['total_episodes'])) - set(states)),
         training_total_episodes=len(states), training_total_frames=sum(len(v) for v in states.values()))
@@ -315,7 +349,8 @@ def _build(plan, device, guard):
         fsq_sha256=contract['fsq_sha256'], contract_sha256=sha(work / 'build_contract.json'),
         artifacts={str(p.relative_to(work)): sha(p) for p in
             (work/'skill_latents.npz', work/'skill_initial_state.npz', work/'skill_focus_uv.npz',
-             work/'nonidle_frames.npz', work/'FSQ.pt', dataset/'meta/info.json', dataset/'meta/stats.json')})
+             work/'nonidle_frames.npz', work/'FSQ.pt', dataset/'meta/info.json', dataset/'meta/stats.json',
+             *sorted((dataset/'data').rglob('*.parquet')))})
     atomic_json(work / 'build_verified.json', marker)
     work.replace(output)
     verify(output)

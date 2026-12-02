@@ -173,6 +173,13 @@ def _legacy_dataset_top_camera_transforms(dataset, focus_path, grounded_states):
 def cache_top_focus(dataset, focus_path: str | Path, grounded_states: torch.Tensor):
     """Cache normalized moving chunk endpoints with the same recorded calibration."""
     matrices, height, width = load_dataset_top_camera_transforms(dataset, focus_path, grounded_states)
+    calibrated = {}
+    with np.load(focus_path,allow_pickle=False) as artifact:
+        if 'projection_format' in artifact.files:
+            from .calibrated_targets import GEOMETRY_VERSION
+            if str(artifact['projection_format']) == GEOMETRY_VERSION:
+                calibrated = {int(ep):(matrix,hw) for ep,matrix,hw in zip(
+                    artifact['camera_episode_id'],artifact['camera_native_transform'],artifact['camera_native_hw'],strict=True)}
     state = grounded_states.numpy()
     uv = np.zeros((len(state), 2), dtype=np.float32)
     valid = np.zeros(len(state), dtype=np.bool_)
@@ -184,7 +191,13 @@ def cache_top_focus(dataset, focus_path: str | Path, grounded_states: torch.Tens
         indices = np.arange(start, start + length)
         if relative is not None:
             indices = np.asarray([relative[int(index)] for index in indices])
-        uv[indices], valid[indices] = project_top_points(
-            state[indices, :3], matrices[ep], height=height, width=width
-        )
+        if calibrated:
+            from .calibrated_targets import project_native_points
+            matrix,hw = calibrated[ep]
+            uv[indices],valid[indices],_ = project_native_points(state[indices,:3],matrix,
+                height=int(hw[0]),width=int(hw[1]),size=height)
+        else:
+            uv[indices], valid[indices] = project_top_points(
+                state[indices, :3], matrices[ep], height=height, width=width
+            )
     return torch.from_numpy(uv), torch.from_numpy(valid)

@@ -1,0 +1,5 @@
+# Follow the active DROID global dataset and PT/stage1_common_config.yaml build.
+episode_id: 0                    # converted episode ID; one full video
+dataset_run: ""                 # blank = PT dataset.run; otherwise an existing build folder name
+target_mode: recorded_training   # saved build targets; calibrated_tcp = correction preview
+tcp_offset_m: [0.0, 0.0, 0.150]  # user collection setting: EEF local +Z; nominal, not measured TCP

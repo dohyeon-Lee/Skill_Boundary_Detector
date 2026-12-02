@@ -1,7 +1,7 @@
 # One build selection shared by VSA and Predictor.
 dataset:
   skillvla_root: skillvla
-  run: FSQ333_delta_pose_actual_2000_pt
+  run: FSQ333_delta_pose_actual_2000_pt_tcp150
 transition_randomization:
   enabled: true
   pmax_step: 12

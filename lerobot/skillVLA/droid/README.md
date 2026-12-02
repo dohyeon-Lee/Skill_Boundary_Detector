@@ -177,9 +177,11 @@ on selected training episodes. Data and completion contracts prevent mixing
 another FSQ or group into an existing output. Resume reuses the encoded tokens.
 
 Both exterior views and wrist source videos/calibration remain available.
-Training reads exterior_1 + wrist without re-encoding; measured EEF XYZ and
-rotation-vector pose6 provide spatial supervision. The default fullskill target
-is measured EEF pose6 + gripper state1, following the latest LIBERO
+Training reads exterior_1 + wrist without re-encoding. New SkillVLA builds use
+the verified collection offset `[0, 0, 0.150]` metres in the EEF-local frame for
+current/end XYZ and rotation-vector pose6. Outputs default to `_tcp150`, keeping
+old flange-target builds intact. The default fullskill target
+is TCP pose6 + gripper state1, following the latest LIBERO
 non-replacement approach. DROID records one gripper state, so this target is
 7D; LIBERO's pose6 + two finger states is 8D. Gripper action remains the eighth controller
 dimension and stays absolute [0,1]. In
@@ -201,7 +203,7 @@ interpolation; only gripper state (axis7) uses linear interpolation. The
 frame. These targets are whole-skill trajectories, not past observation windows
 or spline control coefficients. All choices use the same existing build and
 FSQ codes; each has a distinct training output name and saved normalization.
-Spatial/UV supervision always uses measured EEF pose6. Joint proprio is never used
+New spatial/UV supervision uses the same TCP pose6. Joint proprio is never used
 as XYZ. With `vlm_termination.start_proprio: true`, both the current and previous
 skill termination conditions read measured joint7 + gripper state at their own
 causal, jittered start. That private Term input stays 8D for either spline
@@ -209,8 +211,17 @@ choice, is normalized with joint-state statistics, and is detached from the VSA
 trunk. Empty/missing trajectory settings preserve historical checkpoint behavior.
 
 UV uses resized/letterboxed camera intrinsics and per-episode exterior
-calibration without mirroring DROID images. The shared historical LIBERO
-projector's mirror is canceled in the stored camera matrix.
+calibration without mirroring DROID images. Both UV and patch targets include
+the actual 224-square input letterbox. Wrist labels use the observation-frame
+recorded camera-to-base matrix and current TCP; LIBERO camera constants are not
+used by new builds. Built copies retain the source flange pose separately as
+`source.observation.states.ee_state`; source datasets, controller actions and
+joint proprio are unchanged. TCP pose statistics and ISS windows are recomputed.
+
+Download/conversion stores poses and calibrated cameras (including the conversion
+resize transform), **not skill-end UV**. SkillVLA build computes those UV values
+after skill boundaries are known. Thus this target correction needs a SkillVLA
+rebuild, without downloading or converting the raw recordings again.
 
 Ordinary pi05 PT/FT (without SkillVLA or FSQ labels) is available in
 [`configs/train_pi05`](configs/train_pi05/README.md), with `pi05_droid` warm-start,
@@ -663,6 +674,9 @@ For EEF projection use measured `ee_state[:3]` in the robot base frame:
 `p_camera = inverse(camera_to_base) @ [XYZ,1]`, then project with the resized
 intrinsics. `src/camera_geometry.py` provides this operation and returns depth
 as well as UV. Points behind the camera or outside the image are not clamped.
+This converted-source point is the flange/link8 origin. To project the gripper
+TCP, first rotate/add the local TCP offset with its pose, as the SkillVLA build
+does; conversion itself does not generate skill-end UV or add that offset.
 Calibration presence/projection mathematics do not establish visual alignment;
 the manifest explicitly keeps `image_projection_alignment_verified: false`.
 
