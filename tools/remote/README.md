@@ -89,6 +89,30 @@ failed and is not automatically resubmitted. Transfer failures show a retry
 status and preserve their partial download. The watcher survives terminal and
 browser closure and catches up when this server reconnects.
 
+## Completion notifications
+
+Yonsei Desk can send confirmed training/evaluation completion messages to the
+same conversation configured in Slurm Desk. Enable it in the private, ignored
+`.cache/yonsei_desk/notifications.json` file:
+
+```json
+{"enabled": true, "enabled_at": 1796251800, "prompt": "Verify results and update the requested Notion rows."}
+```
+
+Use the current Unix timestamp for `enabled_at`. Existing live launches are armed
+when observed; finished history is not replayed. Launcher success alone does not
+trigger a completion notification: actual jobs, including every array element,
+must reach a confirmed terminal state. Failed attempts are reported with their
+actual state. The prompt should specify the authorized response to failures and
+any restrictions on new jobs. The monitor itself does not submit evaluations or
+write to Notion; it queues the instructions and evidence for the connected agent.
+
+Each launch keeps `notification.json` beside its submission receipt. Sending runs
+outside the polling thread. Accepted messages are never automatically resent;
+ambiguous transport failures and interrupted sends require checking the target
+conversation before manual retry. Disabling notifications does not change jobs,
+checkpoint collection, or the saved Slurm Desk connection settings.
+
 The unified Desk exposes **Yonsei Desk** at `/yonsei/` (default:
 `http://127.0.0.1:8765/yonsei/`). It shows submitted Slurm IDs, queue/execution
 state, completed episode counts, current success rate, per-model/task outcomes,

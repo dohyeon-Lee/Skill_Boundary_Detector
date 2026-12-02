@@ -417,6 +417,21 @@ def test_predictor_hf_backup_preserves_training_identity_and_retention_policy(tm
         MODULE.build_settings(config)
 
 
+def test_predictor_language_override_is_optional_and_does_not_change_run_identity(tmp_path):
+    config = _config(tmp_path, terminator=False, predictor=True)
+    original = MODULE.build_settings(config)
+    assert original['change_language'] == ''
+    config['change_language'] = 'Interact with objects'
+    changed = MODULE.build_settings(config)
+    assert changed['change_language'] == 'Interact with objects'
+    assert changed['run_name'] == original['run_name']
+    config['change_language'] = ''
+    assert MODULE.build_settings(config)['change_language'] == ''
+    config['change_language'] = None
+    with pytest.raises(ValueError, match='change_language'):
+        MODULE.build_settings(config)
+
+
 @pytest.mark.parametrize("keep,destination", [(0, "scratch2"), (-2, "scratch2"),
                                                (True, "scratch2"), (2, ""), (2, "elsewhere")])
 def test_checkpoint_archive_rejects_unsafe_retention(tmp_path: Path, keep, destination) -> None:

@@ -1129,6 +1129,10 @@ def build_settings(
     config: dict, *, architecture_override: str | None = None
 ) -> dict:
     config = resolve_selected_ft_data(config)
+    change_language = config.get("change_language", "")
+    if not isinstance(change_language, str):
+        raise ValueError('change_language must be a string; "" keeps recorded tasks.')
+    change_language = change_language.strip()
     removed = {
         "terminator",
         "image_only_terminator",
@@ -1741,6 +1745,7 @@ def build_settings(
         "repo_id": f"dohyeon/{source}",
         "initialization_mode": initialization_mode,
         "training_mode": target_mode,
+        "change_language": change_language,
         "pi_base": pi_base,
         "tokenizer_path": tokenizer,
         "fsq_path": fsq_path,

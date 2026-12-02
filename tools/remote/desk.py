@@ -178,6 +178,8 @@ class Worker:
         self.receipts = root / '.cache/yonsei_launches'
         self.inflight = {}
         self.lock = threading.Lock()
+        from tools.remote.notifications import Outbox
+        self.notifications = Outbox(root)
 
     def transfer(self, receipt, manifest):
         try:
@@ -279,6 +281,7 @@ class Worker:
             row['collection'] = load(self.receipts / identifier / 'collection.json', row['collection'])
             if row.get('training'):
                 row['checkpoint_sync'] = load(self.receipts / identifier / 'checkpoint_sync.json', {'state': 'WATCHING', 'completed': {}})
+        self.notifications.poll(rows, manifests)
         value = {'updated_at': time.time(), 'jobs': list(rows.values()), 'errors': errors,
                  'interval': 30, 'automatic_collection': True}
         atomic(self.folder / 'state.json', value)

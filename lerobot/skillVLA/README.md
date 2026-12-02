@@ -77,6 +77,11 @@ the same directory depth. FSQ checkpoint module names are unchanged.
 
 The DROID PT Predictor recipe also enables automatic checkpoint backup:
 
+Its top-level `change_language: "Interact with objects"` replaces the task
+instruction at preprocessing time. Set `change_language: ""` to use recorded
+tasks. Proprio/state tokenization and source dataset files stay unchanged. The
+override is saved in the policy and processor for resume and inference.
+
 ```yaml
 training:
   keep_checkpoints: 1

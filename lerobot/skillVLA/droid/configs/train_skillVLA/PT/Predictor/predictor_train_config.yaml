@@ -1,6 +1,7 @@
 stage1_common: true
 stage1_component: Predictor
 mode: pt
+change_language: "Interact with objects"  # "" = use the dataset's recorded task
 run: {suffix: uvclip}
 
 skill_predictor:

@@ -124,6 +124,7 @@ class SkillVLAPrepareStateTokenizerProcessorStep(ProcessorStep):
     max_state_dim: int = 32
     task_key: str = "task"
     include_state: bool = True
+    change_language: str = ""
     state_q01: object = None  # observation.state q01/q99 (np arrays) for normalizing skill_start_state
     state_q99: object = None
     # The scale the INCOMING observation.state is already on, when it differs from the one this
@@ -141,6 +142,8 @@ class SkillVLAPrepareStateTokenizerProcessorStep(ProcessorStep):
         cfg: dict[str, Any] = {"max_state_dim": self.max_state_dim, "task_key": self.task_key}
         if not self.include_state:
             cfg["include_state"] = False
+        if self.change_language:
+            cfg["change_language"] = self.change_language
         for name, val in (
             ("state_q01", self.state_q01),
             ("state_q99", self.state_q99),
@@ -219,7 +222,7 @@ class SkillVLAPrepareStateTokenizerProcessorStep(ProcessorStep):
             ) - 1
             prompts = []
             for i, task in enumerate(tasks if prompt_tasks is None else prompt_tasks):
-                cleaned_text = task.strip().replace("_", " ").replace("\n", " ")
+                cleaned_text = (self.change_language.strip() or task).strip().replace("_", " ").replace("\n", " ")
                 if self.include_state:
                     state_str = " ".join(map(str, discretized[i]))
                     prompts.append(f"Task: {cleaned_text}, State: {state_str};\nAction: ")

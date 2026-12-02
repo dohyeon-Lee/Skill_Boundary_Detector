@@ -56,6 +56,7 @@ def pipeline(recipe, settings, phase, component):
         for key in ('skillvla_backbone', 'groot_base_path', 'tokenizer_path', 'fsq_path', 'gradient_checkpointing',
                     'vlm_checkpointing', 'vision_checkpointing', 'action_expert_checkpointing', 'skill_planner_checkpointing',
                     'training_batch_size', 'dataset_source_lineage', 'run_suffix_lineage',
+                    'change_language',
                     'groot_optimizer_grouping', 'optimizer_betas', 'optimizer_eps',
                     'optimizer_weight_decay', 'optimizer_grad_clip_norm'):
             if key in params:

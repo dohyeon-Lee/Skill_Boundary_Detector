@@ -69,3 +69,24 @@ def test_the_scales_survive_a_checkpoint_round_trip() -> None:
 
     np.testing.assert_allclose(config["state_q01"][:3], PRED_Q01, atol=1e-6)
     np.testing.assert_allclose(config["incoming_q99"][:3], POLICY_Q99, atol=1e-6)
+
+
+def test_language_override_changes_only_instruction_and_survives_reload():
+    from lerobot.types import TransitionKey
+    recorded = ["first recorded task", "second recorded task"]
+    raw = np.asarray([[.1, .2], [.3, .4]], dtype=np.float32)
+    batch = {TransitionKey.COMPLEMENTARY_DATA: {"task": recorded, "skill_start_state": raw}}
+    original = _step(state_q01=[0, 0], state_q99=[1, 1])(batch)
+    step = _step(state_q01=[0, 0], state_q99=[1, 1], change_language="Interact with objects")
+    changed = step(batch)
+    before = original[TransitionKey.COMPLEMENTARY_DATA]["task"]
+    after = changed[TransitionKey.COMPLEMENTARY_DATA]["task"]
+    assert all(text.startswith("Task: Interact with objects, State: ") for text in after)
+    assert [text.split("State: ", 1)[1] for text in after] == [text.split("State: ", 1)[1] for text in before]
+    assert batch[TransitionKey.COMPLEMENTARY_DATA]["task"] == recorded
+    assert changed[TransitionKey.COMPLEMENTARY_DATA]["skill_start_state"] is raw
+    restored = _step(**step.get_config())
+    assert restored(batch)[TransitionKey.COMPLEMENTARY_DATA]["task"] == after
+    for empty in ("", "   "):
+        assert _step(state_q01=[0, 0], state_q99=[1, 1], change_language=empty)(batch) \
+            [TransitionKey.COMPLEMENTARY_DATA]["task"] == before

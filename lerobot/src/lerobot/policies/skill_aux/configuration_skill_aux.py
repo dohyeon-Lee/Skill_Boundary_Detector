@@ -27,6 +27,7 @@ class SkillAuxConfig(PreTrainedConfig):
     groot_base_path: str = ""
     groot_optimizer_grouping: str = "legacy"
     dtype: str = "bfloat16"
+    change_language: str = ""  # Empty keeps the recorded instruction; state tokens are unchanged.
 
     max_state_dim: int = 32
     max_action_dim: int = 32
@@ -241,6 +242,9 @@ class SkillAuxConfig(PreTrainedConfig):
         return migrate_predictor_config(config)
 
     def __post_init__(self) -> None:
+        if not isinstance(self.change_language, str):
+            raise ValueError('change_language must be a string; "" keeps recorded tasks.')
+        self.change_language = self.change_language.strip()
         if self.groot_optimizer_grouping not in {"legacy", "native_n17"}:
             raise ValueError("groot_optimizer_grouping must be legacy|native_n17")
         if self.bimanual_spatial_auxiliary:

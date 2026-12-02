@@ -280,13 +280,17 @@ def make_pre_post_processors(
         # Stage-1 and auxiliary-only training share the raw-state preservation,
         # jittered skill-start prompt, normalization, and tokenizer contract.
         if pretrained_path and kwargs.get("dataset_stats") is None:
+            overrides = dict(kwargs.get("preprocessor_overrides") or {})
+            if isinstance(policy_cfg, SkillAuxConfig) and policy_cfg.uses_skill_predictor:
+                name = "skill_vla_prepare_state_tokenizer_processor_step"
+                overrides[name] = {**overrides.get(name, {}), "change_language": policy_cfg.change_language}
             return (
                 PolicyProcessorPipeline.from_pretrained(
                     pretrained_model_name_or_path=pretrained_path,
                     config_filename=kwargs.get(
                         "preprocessor_config_filename", f"{POLICY_PREPROCESSOR_DEFAULT_NAME}.json"
                     ),
-                    overrides=kwargs.get("preprocessor_overrides", {}),
+                    overrides=overrides,
                     to_transition=skill_expert_batch_to_transition,
                     to_output=skill_expert_transition_to_batch,
                 ),

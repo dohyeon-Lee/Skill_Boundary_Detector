@@ -473,6 +473,7 @@ def make_skill_expert_pre_post_processors(
             SkillVLAPrepareStateTokenizerProcessorStep(
                 max_state_dim=config.max_state_dim,
                 include_state=predictor_uses_proprio(predictor_mode),
+                change_language=getattr(config, "change_language", ""),
                 state_q01=state_stats.get("q01"),
                 state_q99=state_stats.get("q99"),
             )
