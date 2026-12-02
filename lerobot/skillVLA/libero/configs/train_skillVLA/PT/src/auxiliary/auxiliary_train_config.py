@@ -1546,6 +1546,13 @@ def build_settings(
     )
     keep_checkpoints = _at(config, "training", "keep_checkpoints", default=-1)
     checkpoint_archive = str(_at(config, "training", "checkpoint_archive", default=""))
+    hf_sync = _at(config, "training", "hf_checkpoint_sync", default={})
+    if not isinstance(hf_sync, dict) or set(hf_sync) - {"enabled", "repo"}:
+        raise ValueError("training.hf_checkpoint_sync accepts enabled and repo only.")
+    checkpoint_hf_repo = str(hf_sync.get("repo") or config.get("hf_checkpoint_repo") or "").strip() \
+        if as_bool(hf_sync.get("enabled", False)) else ""
+    if as_bool(hf_sync.get("enabled", False)) and (not checkpoint_hf_repo or keep_checkpoints < 1 or checkpoint_archive):
+        raise ValueError("HF checkpoint sync requires a repo, keep_checkpoints >= 1 and no checkpoint_archive.")
     if isinstance(keep_checkpoints, bool) or not isinstance(keep_checkpoints, int) or (
         keep_checkpoints != -1 and keep_checkpoints < 1
     ):
@@ -1554,8 +1561,10 @@ def build_settings(
         raise ValueError("training.checkpoint_archive must be empty, scratch, or scratch2.")
     protect_checkpoints = validate_checkpoint_retention(
         keep_checkpoints, _at(config, "training", "protect_checkpoints", default=[]),
-    ) if bimanual else []
-    if keep_checkpoints != -1 and not checkpoint_archive and not bimanual:
+    ) if bimanual or checkpoint_hf_repo else []
+    if checkpoint_hf_repo and any(step > steps for step in protect_checkpoints):
+        raise ValueError("Protected checkpoints must fit the training step target.")
+    if keep_checkpoints != -1 and not checkpoint_archive and not bimanual and not checkpoint_hf_repo:
         raise ValueError("training.keep_checkpoints requires checkpoint_archive; no unverified deletion is allowed.")
     decay_steps = int(
         _at(config, "training", "schedule", "lr_decay_steps", default=30000)
@@ -1812,6 +1821,7 @@ def build_settings(
         "keep_checkpoints": keep_checkpoints,
         "protect_checkpoints": json.dumps(protect_checkpoints),
         "checkpoint_archive": checkpoint_archive,
+        "checkpoint_hf_repo": checkpoint_hf_repo,
         "run_name": run_name,
         "output_dir": (
             outputs_root

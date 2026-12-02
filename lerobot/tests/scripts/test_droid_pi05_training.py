@@ -107,16 +107,25 @@ def test_absolute_joint_targets_use_separate_view_and_matching_statistics(prepar
     assert position['dataset'] != velocity['dataset'] and position['output'] != velocity['output']
     assert position['nonidle_cache_path'] == velocity['nonidle_cache_path']
     result = M['prepare_training_view'](position)
+    actions = []
     for part in (result / 'data').rglob('*.parquet'):
         table = pq.read_table(part)
         action = np.asarray(table['action'].to_pylist())
+        actions.append(action)
         np.testing.assert_array_equal(action[:, :7], table['source.action.joint_position'].to_pylist())
         np.testing.assert_array_equal(action[:, 7], table['source.action.gripper_position'].to_pylist())
         np.testing.assert_array_equal(np.asarray(table['observation.state'].to_pylist())[:, :7],
                                       table['observation.states.joint_state'].to_pylist())
     stats = json.loads((result / 'meta/stats.json').read_text())
     original = json.loads((Path(position['source_dataset']) / 'meta/stats.json').read_text())
-    assert stats['action']['q01'][:7] == original['source.action.joint_position']['q01']
+    actions = np.concatenate(actions)
+    for q in [.01, .1, .5, .9, .99]:
+        np.testing.assert_allclose(stats['action'][f'q{int(q*100):02d}'], np.quantile(actions, q, axis=0))
+    assert stats['action']['count'] == [len(actions)]
+    assert stats['observation.state']['q01'][:7] == original['observation.states.joint_state']['q01']
+    before = (result / 'meta/stats.json').read_bytes()
+    M['prepare_training_view'](position)
+    assert (result / 'meta/stats.json').read_bytes() == before
     assert (result / 'videos').resolve() == Path(position['source_dataset']) / 'videos'
     train = M['build_train_config'](cfg, position)
     assert train.dataset.root == str(result) and not train.policy.use_relative_actions
@@ -131,6 +140,23 @@ def test_absolute_joint_targets_require_recorded_targets(prepared):
     path.write_text(json.dumps(info))
     cfg['action_space'] = 'joint_position'
     with pytest.raises(ValueError, match='recorded 7D'): M['resolve'](cfg)
+
+
+def test_velocity_action_statistics_are_exact_and_cached(prepared):
+    import pyarrow.parquet as pq
+    cfg, plan = prepared
+    view = M['prepare_training_view'](plan)
+    actions = np.concatenate([np.asarray(pq.read_table(part, columns=['action'])['action'].to_pylist())
+                              for part in sorted((view / 'data').rglob('*.parquet'))])
+    stats = json.loads((view / 'meta/stats.json').read_text())
+    for q in [.01, .1, .5, .9, .99]:
+        np.testing.assert_allclose(stats['action'][f'q{int(q*100):02d}'], np.quantile(actions, q, axis=0))
+    marker = json.loads((view / 'pi05_exact_statistics.json').read_text())
+    assert marker['action_space'] == 'joint_velocity'
+    assert marker['source_sha256'] == plan['source_sha256']
+    before = (view / 'meta/stats.json').stat().st_mtime_ns
+    M['prepare_training_view'](plan)
+    assert (view / 'meta/stats.json').stat().st_mtime_ns == before
 
 
 def test_portable_idle_cache_does_not_need_original_raw_h5_on_yonsei(prepared, monkeypatch):

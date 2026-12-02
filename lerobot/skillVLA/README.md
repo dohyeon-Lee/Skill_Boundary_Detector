@@ -75,6 +75,29 @@ Dataset and checkpoint roots (`dataset_*`, `outputs_*`, `models/`) stay at the
 repository root or their configured storage volumes. Relative video links keep
 the same directory depth. FSQ checkpoint module names are unchanged.
 
+The DROID PT Predictor recipe also enables automatic checkpoint backup:
+
+```yaml
+training:
+  keep_checkpoints: 1
+  protect_checkpoints: [50000, 100000]
+  hf_checkpoint_sync:
+    enabled: true
+    repo: Dohyeon-Lee-02/SkillVLA-checkpoints
+```
+
+Every completed save updates the HF backup under the same project-relative run
+path. HF keeps the newest checkpoint plus protected steps; local storage keeps
+only the newest after uploads are verified by file size and content hash at the
+uploaded commit. Protected checkpoints also trigger saves at those exact steps.
+During a failed/pending transfer, extra local recovery copies remain and the
+background worker retries. Partial saves and downloaded/linked checkpoints are
+preserved. HF login with write access is checked before model startup. Training
+completion waits for the final backup; NHN itself is never stopped.
+Backup status and transfer logs live in the run's `.hf_checkpoint_sync/` folder
+(`status.json`, `sync.log`). `enabled: false` disables HF transfer; explicit local
+retention without an archive keeps its existing validation rules.
+
 Previously published HF datasets and checkpoints retain their existing remote
 paths. Evaluation manifests and report downloads accept the old
 `lerobot/examples/{abc,libero,analysis}` prefixes and resolve them locally under

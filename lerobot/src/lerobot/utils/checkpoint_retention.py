@@ -85,7 +85,7 @@ def prune_local_checkpoints(cfg, completed_checkpoint: Path) -> list[Path]:
     checked before deleting anything; partial/foreign saves are left alone.
     """
     keep = getattr(cfg, "keep_checkpoints", -1)
-    if keep == -1 or getattr(cfg, "checkpoint_archive", ""):
+    if keep == -1 or getattr(cfg, "checkpoint_archive", "") or getattr(cfg, "checkpoint_hf_repo", ""):
         return []
     protected = validate_retention_mode(
         keep, getattr(cfg, "protect_checkpoints", []), "", cfg.policy.type,

@@ -73,6 +73,11 @@ has a 15-step prediction horizon. We preserve that interface and horizon:
 - Actions/proprio have 8 real dimensions, padded by pi05 to its 32D internal
   interface. `vla_chunk_size` and `vla_replan_steps` inherit global (15 / 8).
 - Quantile normalization uses the target converted dataset by default.
+  PT/FT preparation automatically computes exact action quantiles from the
+  selected joint-velocity or absolute joint-position targets across all selected
+  frames. `pi05_exact_statistics.json` caches the source fingerprint, action
+  space and episode selection so matching launches reuse the statistics. The
+  source dataset is unchanged; full-dataset state statistics are preserved.
   `normalization_stats: pretrained` requires actual saved state/action
   normalizer tensors; the bare official download has none and is rejected in
   that mode. Resume always retains its saved statistics.

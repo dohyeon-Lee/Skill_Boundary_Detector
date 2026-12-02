@@ -15,6 +15,11 @@ skill_predictor:
   spatial_loss_weight: 1.0
 
 training:
+  keep_checkpoints: 1
+  protect_checkpoints: [50000, 100000]
+  hf_checkpoint_sync:
+    enabled: true
+    repo: Dohyeon-Lee-02/SkillVLA-checkpoints
   dataloader: {batch_size: 16, workers: 8, gpus: 1}
   optimizer: {base_lr: 2.5e-5, predictor_lr_scale: 1.0, grad_clip_norm: 1.0}
   gradient_checkpointing: false

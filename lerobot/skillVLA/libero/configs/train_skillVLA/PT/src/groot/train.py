@@ -97,6 +97,7 @@ def pipeline(recipe, settings, phase, component):
         keep_checkpoints=settings.get('keep_checkpoints', -1),
         protect_checkpoints=decode(settings.get('protect_checkpoints', '[]')),
         checkpoint_archive=settings.get('checkpoint_archive', ''),
+        checkpoint_hf_repo=settings.get('checkpoint_hf_repo', ''),
         wandb=WandBConfig(enable=settings['wandb_enable'], project=settings['wandb_project']))
 
 

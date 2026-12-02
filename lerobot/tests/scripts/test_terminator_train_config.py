@@ -401,6 +401,22 @@ def test_checkpoint_archive_is_opt_in_and_does_not_change_training_identity(tmp_
         assert settings[key] == original[key]
 
 
+def test_predictor_hf_backup_preserves_training_identity_and_retention_policy(tmp_path):
+    config = _config(tmp_path, terminator=False, predictor=True)
+    original = MODULE.build_settings(config)
+    config['training'].update(keep_checkpoints=1, protect_checkpoints=[5, 10],
+                              hf_checkpoint_sync={'enabled': True, 'repo': 'me/checkpoints'})
+    settings = MODULE.build_settings(config)
+    assert settings['checkpoint_hf_repo'] == 'me/checkpoints'
+    assert settings['keep_checkpoints'] == 1
+    assert json.loads(settings['protect_checkpoints']) == [5, 10]
+    for key in ('run_name', 'output_dir', 'lr', 'batch_size', 'steps'):
+        assert settings[key] == original[key]
+    config['training']['protect_checkpoints'] = [11]
+    with pytest.raises(ValueError, match='step target'):
+        MODULE.build_settings(config)
+
+
 @pytest.mark.parametrize("keep,destination", [(0, "scratch2"), (-2, "scratch2"),
                                                (True, "scratch2"), (2, ""), (2, "elsewhere")])
 def test_checkpoint_archive_rejects_unsafe_retention(tmp_path: Path, keep, destination) -> None:

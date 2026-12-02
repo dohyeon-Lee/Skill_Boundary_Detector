@@ -257,21 +257,28 @@ def build_train_config(cfg, plan):
 def prepare_training_view(plan):
     result = VIEW['prepare_view'](plan['source_dataset'], plan['dataset'], fps=15,
                                   mode=plan.get('action_space', 'joint_velocity'))
-    if plan['episode_ids'] is None:
-        return result
     import pyarrow.parquet as pq
     identity = {'source_sha256': plan['source_sha256'], 'episode_ids': plan['episode_ids']}
-    marker = Path(result) / 'pi05_statistics_selection.json'
+    identity.update(action_space=plan.get('action_space', 'joint_velocity'),
+                    action_statistics='exact_dataset_quantiles_v1')
+    marker = Path(result) / 'pi05_exact_statistics.json'
     with marker.with_suffix('.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if marker.exists():
             if json.loads(marker.read_text()) != identity:
-                raise ValueError('Few-shot normalization selection changed')
+                raise ValueError('pi05 normalization data/action selection changed')
+            print(f'pi05 action statistics: reusing exact {identity["action_space"]} statistics at {marker}', flush=True)
             return result
-        values = {'action': [], 'observation.state': []}
+        # Compute action quantiles from actual training targets, rather than
+        # averaging per-episode quantiles. Keep full-dataset state statistics;
+        # few-shot views select both action and state statistics.
+        values = {'action': []}
+        if plan['episode_ids'] is not None:
+            values['observation.state'] = []
         for part in sorted((Path(result) / 'data').rglob('*.parquet')):
             table = pq.read_table(part, columns=['episode_index', *values])
-            keep = np.isin(np.asarray(table['episode_index'].to_pylist()).reshape(-1), plan['episode_ids'])
+            keep = (np.ones(len(table), dtype=bool) if plan['episode_ids'] is None else
+                    np.isin(np.asarray(table['episode_index'].to_pylist()).reshape(-1), plan['episode_ids']))
             for key in values:
                 if keep.any(): values[key].append(np.asarray(table[key].to_pylist(), dtype=np.float64)[keep])
         stats_path = Path(result) / 'meta/stats.json'
@@ -285,6 +292,8 @@ def prepare_training_view(plan):
             block['count'] = [len(array)]; stats[key] = block
         VIEW['atomic_json'](stats_path, stats)
         VIEW['atomic_json'](marker, identity)
+        print(f'pi05 action statistics: computed exact {identity["action_space"]} statistics '
+              f'from {stats["action"]["count"][0]} frames at {stats_path}', flush=True)
     return result
 
 

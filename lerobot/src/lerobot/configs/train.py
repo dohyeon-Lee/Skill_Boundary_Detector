@@ -88,6 +88,8 @@ class TrainPipelineConfig(HubMixin):
     # Off by default. Remote offload keeps full resumable saves in Yonsei and
     # only prunes local copies after SHA256 verification (server-sync endpoints).
     checkpoint_archive: str = ""  # "" | scratch | scratch2
+    # Opt-in async HF backup: latest N locally, latest N + protected on HF.
+    checkpoint_hf_repo: str = ""
     keep_checkpoints: int = -1  # local latest N; -1 keeps all, even when archiving
     # Local VSA saves keep latest N UNION these steps; protected steps are also
     # saved exactly even if they fall between periodic save_freq intervals.
@@ -215,6 +217,11 @@ class TrainPipelineConfig(HubMixin):
         self.protect_checkpoints = validate_retention_mode(
             self.keep_checkpoints, self.protect_checkpoints, self.checkpoint_archive, self.policy.type,
         )
+        if self.checkpoint_hf_repo and (
+            self.checkpoint_archive or self.keep_checkpoints < 1
+            or self.policy.type not in {"skill_aux", "skill_expert"}
+        ):
+            raise ValueError("HF checkpoint sync requires SkillVLA local retention and no checkpoint_archive")
 
         if not self.use_policy_training_preset and (self.optimizer is None or self.scheduler is None):
             raise ValueError("Optimizer and Scheduler must be set when the policy presets are not used.")

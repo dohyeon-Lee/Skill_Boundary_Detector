@@ -43,6 +43,10 @@ if ! SKILL_AUX_EXPORTS="$("${BOOTSTRAP_PYTHON}" "${SRC_DIR}/auxiliary_train_conf
   exit 1
 fi
 eval "${SKILL_AUX_EXPORTS}"
+if [ -n "${CHECKPOINT_HF_REPO:-}" ]; then
+  "${BOOTSTRAP_PYTHON}" "${PROJECT_ROOT}/tools/server_sync/hf_training_checkpoints.py" \
+    check --repo "${CHECKPOINT_HF_REPO}" --run "${OUTPUT_DIR}"
+fi
 if [[ "${SKILLVLA_BACKBONE:-pi05}" == groot_* ]]; then
   exec bash "${PROJECT_ROOT}/lerobot/skillVLA/libero/configs/train_skillVLA/PT/src/groot/run.sh" "${CONFIG_PATH}" "${INITIALIZATION_MODE}" Predictor
 fi
@@ -303,6 +307,7 @@ if PYTHONUNBUFFERED=1 PYTORCH_ALLOC_CONF=expandable_segments:True \
     --keep_checkpoints="${KEEP_CHECKPOINTS:--1}" \
     --protect_checkpoints="${PROTECT_CHECKPOINTS:-[]}" \
     --checkpoint_archive="${CHECKPOINT_ARCHIVE:-}" \
+    --checkpoint_hf_repo="${CHECKPOINT_HF_REPO:-}" \
     --eval_freq=0 \
     --wandb.enable="${WANDB_ENABLE}" \
     --wandb.project="${WANDB_PROJECT}" \
