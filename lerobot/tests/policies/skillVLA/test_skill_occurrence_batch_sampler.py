@@ -152,3 +152,65 @@ def test_predictor_samples_occurrences_not_every_frame() -> None:
     assert {sample[0] for sample in samples} == {0, 3}
     assert sampler.num_samples == 2
     assert all(len(sample) == 7 for sample in samples)
+
+
+@pytest.mark.parametrize("distribution", ["uniform", "half_normal"])
+def test_idle_mask_is_applied_after_start_jitter(distribution) -> None:
+    dataset = _FakeDataset()
+    dataset.jitter_distribution = distribution
+    dataset.jitter_directional_pmaxes.update(early_start=2, late_start=2)
+    sampler = SkillOccurrenceBatchSampler(dataset, 2, 1, seed=17)
+    # Neither canonical boundary is eligible. Both occurrences still have
+    # eligible jittered observations, including one crossing the raw boundary.
+    sampler.set_observation_mask(np.asarray([False, True, False, False, True, False]))
+    assert sampler.num_occurrences == 2
+    for _ in range(20):
+        batch = next(iter(sampler))
+        assert len(batch) == 2
+        assert {sample[3] for sample in batch} == {0, 1}
+        for row, _, _, skill, offset, _, de in batch:
+            assert row in {1, 4}
+            assert row == (0 if skill == 0 else 3) + offset
+            assert de >= 0
+    # No labels, metadata or original trajectories are removed.
+    assert len(dataset) == 6
+    assert dataset.hf_dataset.values["skill_index"].tolist() == [0, 0, 0, 1, 1, 1]
+
+
+def test_idle_mask_excludes_unreachable_occurrences_and_fails_if_empty() -> None:
+    sampler = SkillOccurrenceBatchSampler(_FakeDataset(), 2, 1)
+    sampler.set_observation_mask(np.asarray([False, False, False, True, False, False]))
+    assert sampler.num_occurrences == 1
+    assert next(iter(sampler)) == [(3, -1, False, 1, 0, 0, 2)]
+    with pytest.raises(ValueError, match="No eligible Predictor observations"):
+        sampler.set_observation_mask(np.zeros(6, dtype=bool))
+
+
+def test_masked_jitter_retains_probability_law_including_episode_clipping() -> None:
+    dataset = _FakeDataset()
+    dataset.jitter_directional_pmaxes.update(early_start=2, late_start=2)
+    dataset.jitter_distribution = "uniform"
+    sampler = SkillOccurrenceBatchSampler(dataset, 2, 1)
+    sampler.set_observation_mask(np.asarray([True, True, False, False, True, True]))
+    offsets, weights = sampler._observation_start_options[0]
+    # offset 0 has mass from both signs; negative offsets clamp to frame 0.
+    assert dict(zip(offsets, weights, strict=True)) == pytest.approx({0: .4, -1: .2, -2: .2, 1: .2})
+
+
+def test_masked_jitter_respects_gripper_constraints() -> None:
+    dataset = _FakeDataset()
+    dataset.jitter_directional_pmaxes.update(early_start=2, late_start=2)
+    dataset.jitter_preserve_gripper = True
+    dataset.jitter_offset_valid = lambda episode, skill, direction, p: p != 1
+    sampler = SkillOccurrenceBatchSampler(dataset, 2, 1)
+    sampler.set_observation_mask(np.ones(6, dtype=bool))
+    for offsets, weights in sampler._observation_start_options:
+        assert not ({-1, 1} & set(offsets))
+        assert weights.sum() == pytest.approx(1)
+
+
+def test_observation_mask_rejects_unsupported_group_and_invalid_mask() -> None:
+    with pytest.raises(ValueError, match="Predictor"):
+        SkillOccurrenceBatchSampler(_FakeDataset(), 2, 2).set_observation_mask(np.ones(6, dtype=bool))
+    with pytest.raises(ValueError, match="boolean"):
+        SkillOccurrenceBatchSampler(_FakeDataset(), 2, 1).set_observation_mask(np.ones(6))

@@ -98,13 +98,20 @@ def dataset_mask(dataset, config, stage):
     return keep
 
 
-def apply_frame_sampler(dataset, settings, sampler, *, grouped=False):
+def apply_frame_sampler(dataset, settings, sampler, *, grouped=False, batch_sampler=None):
     """Called after the common trainer has selected tail/transition sampling."""
     stage = settings['stage']
     selector = TrainingIdleFilter(settings, stage)
     if not selector.enabled:
         return sampler
     if grouped:
+        if batch_sampler is not None and hasattr(batch_sampler, 'set_observation_mask'):
+            mask = dataset_mask(dataset, settings, stage)
+            before = batch_sampler.num_occurrences
+            batch_sampler.set_observation_mask(mask)
+            print(f'DROID idle filter {stage}: {batch_sampler.num_occurrences}/{before} '
+                  'skill occurrences have eligible jittered observations', flush=True)
+            return sampler
         raise ValueError('DROID idle filtering must be applied to final observations inside grouped/recurrent sampling')
     mask = dataset_mask(dataset, settings, stage)
     if sampler is not None and not hasattr(sampler, 'indices'):

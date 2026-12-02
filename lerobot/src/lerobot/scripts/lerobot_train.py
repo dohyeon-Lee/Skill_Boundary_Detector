@@ -1231,7 +1231,8 @@ def train(
                            if (p / 'lerobot/skillVLA/droid/configs/src/training_filter.py').is_file())
         sampler = runpy.run_path(str(filter_root / 'lerobot/skillVLA/droid/configs/src/training_filter.py'))[
             'apply_frame_sampler'](dataset, cfg.droid_idle_filter, sampler,
-                                   grouped=grouped_batch_sampler is not None)
+                                   grouped=grouped_batch_sampler is not None,
+                                   batch_sampler=grouped_batch_sampler)
         shuffle = False if sampler is not None else shuffle
 
     dataloader_common = {

@@ -62,6 +62,7 @@ class SkillOccurrenceBatchSampler(BatchSampler):
         if self.predictor_sampling_mode != "mode1":
             raise ValueError("The old predictor_sampling_mode2 frame sweep was removed.")
         self.epoch = 0
+        self._observation_start_options = None
         self._load_occurrences()
         if not self._occurrences:
             raise ValueError("The SkillVLA dataset contains no valid skill occurrences.")
@@ -181,6 +182,83 @@ class SkillOccurrenceBatchSampler(BatchSampler):
             limit, rng=rng, distribution=self.dataset.jitter_distribution, valid=valid
         )
 
+    def set_observation_mask(self, mask) -> None:
+        """Condition Predictor jitter on eligible final observation rows.
+
+        Keep occurrence balancing and original skill labels/trajectories. A
+        canonical boundary may be idle while a jittered boundary is eligible,
+        so filtering the canonical start alone would be incorrect. Unsupported
+        occurrences are excluded before iteration, never retried indefinitely.
+        """
+        if self.samples_per_skill != 1:
+            raise ValueError(
+                "Observation masking currently supports Predictor occurrence sampling only"
+            )
+        mask = np.asarray(mask)
+        if mask.dtype != np.bool_ or mask.shape != (len(self.dataset),):
+            raise ValueError("Observation mask must contain one boolean per dataset row")
+        occurrences, options = [], []
+        for occurrence in self._occurrences:
+            episode, skill, start, end = occurrence
+            limits = self.dataset.jitter_directional_pmaxes
+            if getattr(self.dataset, "jitter_pmax_percent", 0.0) > 0:
+                local = percent_pmax(end - start, self.dataset.jitter_pmax_percent)
+                limits = {name: local for name in limits}
+            directions = [
+                (sign, direction, limits[direction])
+                for sign, direction in ((-1, "early_start"), (1, "late_start"))
+                if limits[direction] > 0
+            ]
+            weights = {}
+            if not directions:
+                weights[0] = 1.0
+            for sign, direction, limit in directions:
+                if self.dataset.jitter_distribution == "uniform":
+                    probabilities = np.full(limit + 1, 1.0 / (limit + 1))
+                else:
+                    # Exact PMF of min(limit, round(abs(N(0, limit/2)))).
+                    cdf = np.asarray([
+                        math.erf((p + 0.5) / (limit / 2 * math.sqrt(2)))
+                        for p in range(limit)
+                    ])
+                    probabilities = np.diff(np.r_[0.0, cdf, 1.0])
+                if getattr(self.dataset, "jitter_preserve_gripper", False):
+                    valid = np.asarray([
+                        self.dataset.jitter_offset_valid(episode, skill, direction, p)
+                        for p in range(limit + 1)
+                    ], dtype=bool)
+                    probabilities *= valid
+                    accepted = float(probabilities.sum())
+                    # Match sample_valid_p's 32 attempts followed by offset 0.
+                    fallback = (1.0 - accepted) ** 32
+                    if accepted > 0:
+                        probabilities *= (1.0 - fallback) / accepted
+                    probabilities[0] += fallback
+                for magnitude, probability in enumerate(probabilities):
+                    offset = sign * magnitude
+                    weights[offset] = (
+                        weights.get(offset, 0.0) + float(probability) / len(directions)
+                    )
+            offsets, probabilities = [], []
+            for offset, probability in weights.items():
+                frame = int(np.clip(start + offset, 0, self._episode_length[episode] - 1))
+                row = self._frame_index.get((episode, frame))
+                if row is not None and mask[row] and probability > 0:
+                    offsets.append(offset)
+                    probabilities.append(probability)
+            if offsets:
+                occurrences.append(occurrence)
+                probabilities = np.asarray(probabilities, dtype=np.float64)
+                options.append((
+                    np.asarray(offsets, dtype=np.int64), probabilities / probabilities.sum()
+                ))
+        if not occurrences:
+            raise ValueError(
+                "No eligible Predictor observations remain inside the configured jitter windows"
+            )
+        self._occurrences = occurrences
+        self._observation_start_options = options
+
     def _sample_occurrence(
         self,
         occurrence_id: int,
@@ -197,7 +275,15 @@ class SkillOccurrenceBatchSampler(BatchSampler):
                 self.dataset.jitter_pmax_percent,
             )
             limits = {name: local for name in limits}
-        if getattr(self.dataset, "jitter_preserve_gripper", False):
+        if self._observation_start_options is not None:
+            offsets, probabilities = self._observation_start_options[occurrence_id]
+            start_offset = int(rng.choice(offsets, p=probabilities))
+            end_offset = self._boundary_offset(
+                rng, limits["early_end"], limits["late_end"],
+                episode=episode, skill_index=skill_index,
+                negative_direction="early_end", positive_direction="late_end",
+            )
+        elif getattr(self.dataset, "jitter_preserve_gripper", False):
             start_offset = self._boundary_offset(
                 rng, limits["early_start"], limits["late_start"],
                 episode=episode, skill_index=skill_index,

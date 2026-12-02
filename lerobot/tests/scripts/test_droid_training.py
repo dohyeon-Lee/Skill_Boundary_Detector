@@ -247,6 +247,17 @@ def test_filter_adapters_use_global_flags_and_original_episode_commands(tmp_path
     result = adapter['apply_frame_sampler'](data, on, base)
     reference = runpy.run_path(str(CONFIGS / 'src/idle_filter.py'))['nonidle_start_mask'](v)[original]
     assert sorted(result.indices) == [i for i in base.indices if reference[i]]
+    class GroupedPredictor:
+        num_occurrences = 3
+        def set_observation_mask(self, mask):
+            self.mask = mask
+    grouped = GroupedPredictor()
+    pred = {'workflow_domain': 'droid', 'idle_filter': {'PT_PRED': True}, 'stage': 'PT_PRED'}
+    assert adapter['apply_frame_sampler'](data, pred, None, grouped=True, batch_sampler=grouped) is None
+    np.testing.assert_array_equal(grouped.mask, reference)
+    with pytest.raises(ValueError, match='final observations'):
+        adapter['apply_frame_sampler'](data, pred, None, grouped=True, batch_sampler=object())
+    assert adapter['apply_frame_sampler'](data, off, base, grouped=True, batch_sampler=object()) is base
     skills = [{'episode_id': 0, 'frame_start': 0, 'frame_end': 15},
               {'episode_id': 0, 'frame_start': 30, 'frame_end': 40}]
     assert adapter['fsq_skill_mask'](root, skills, {'workflow_domain': 'droid', 'idle_filter': {'FSQ': False}}).all()
