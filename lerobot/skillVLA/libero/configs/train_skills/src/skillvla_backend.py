@@ -5,6 +5,7 @@ import copy
 import hashlib
 import importlib.util
 import json
+import math
 from pathlib import Path
 
 BACKBONES = ("pi05", "groot_integrate", "groot_seperate")
@@ -81,11 +82,34 @@ def prepare(config, path):
     return config
 
 
+def runpod_training(config, settings):
+    """Apply frozen RunPod execution geometry after native identity/LR resolution.
+
+    Keeping the source recipe's batch for naming preserves run directories,
+    warm-start selectors and retention monitoring. Only runtime values change.
+    The source LR is already the effective LR, including any native GPU scaling.
+    """
+    value = config.get('_runpod_training')
+    if value is None:
+        return settings
+    if config.get('server') != 'runpod':
+        raise ValueError('_runpod_training is only valid in a frozen RunPod recipe')
+    gpus, batch, global_batch = (value[k] for k in ('gpu_count', 'batch_size', 'global_batch_size'))
+    if any(type(n) is not int or n <= 0 for n in (gpus, batch, global_batch)):
+        raise ValueError('Invalid RunPod training geometry')
+    lr = float(value['lr'])
+    if (batch * gpus != global_batch or settings['num_gpus'] != gpus
+            or not math.isfinite(lr) or lr <= 0):
+        raise ValueError('RunPod training geometry does not preserve the source batch/LR')
+    settings.update(batch_size=batch, lr=lr)
+    return settings
+
+
 def finalize(config, settings, *, run_key="run_name", output_key="output_dir"):
     selected = backend(config)
     settings["skillvla_backbone"] = selected
     if selected == "pi05":
-        return settings
+        return runpod_training(config, settings)
     optimizer = {**GROOT_LAB_OPTIMIZER, **config.get("training", {}).get("optimizer", {})}
     # General GR00T uses an explicit LR, without SkillVLA's GPU-count scaling.
     settings["lr"] = optimizer["base_lr"]
@@ -172,7 +196,7 @@ def finalize(config, settings, *, run_key="run_name", output_key="output_dir"):
         # Remote launchers scan resolved inputs, including nested processor
         # assets when the destination already has the base weight directory.
         settings["groot_processor_path"] = processor
-    return settings
+    return runpod_training(config, settings)
 
 
 def freeze_ft_source(path):

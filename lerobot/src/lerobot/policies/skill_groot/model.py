@@ -337,8 +337,7 @@ class GrootSkillModel(nn.Module):
         return [f"Skill: {' '.join(f'{x:.6f}' for x in z)}; Gripper goal in top-view image: {u:.6f} {v:.6f};"
                 for z, (u, v) in zip(coordinates, uv.detach().cpu().tolist(), strict=True)]
 
-    @custom_compute
-    def observe(self, images, code, uv, state=None):
+    def _observation_features(self, images, code, uv):
         if self.aligned:
             from .images import native_crop_cameras
             cropped, scales, biases = native_crop_cameras(images, self.training, self.image_processing)
@@ -350,6 +349,26 @@ class GrootSkillModel(nn.Module):
         if self.aligned:
             uv = uv.clamp(-1, 1)
         layers, valid, image, cameras = self.encode_native(cache.images, self.prompts(code, uv))
+        return cache, uv, layers, valid, image, cameras
+
+    def _termination_readout(self, layers, valid, state):
+        if self.vlm_termination_bottleneck is None:
+            return None
+        start_kwargs = ({"start_state": self._termination_start_state}
+                        if getattr(self.config, "vlm_termination_start_proprio", False) else {})
+        return self.vlm_termination_bottleneck(layers, valid, state, **start_kwargs)
+
+    @custom_compute
+    def observe_termination(self, images, code, uv, state):
+        """Read the same VLM/termination head without unused action or aux branches."""
+        _, _, layers, valid, _, _ = self._observation_features(images, code, uv)
+        logits = self._termination_readout(layers, valid, state)
+        self._aux = self._camera_memory = self._term_logits = None
+        return logits
+
+    @custom_compute
+    def observe(self, images, code, uv, state=None):
+        cache, uv, layers, valid, image, cameras = self._observation_features(images, code, uv)
         action_layers = [self.bottleneck_memory_norm(layer.float()) for layer in layers]
         banks, queries = [], []
         for bottle in self.bottlenecks:
@@ -378,9 +397,7 @@ class GrootSkillModel(nn.Module):
                         values[field] = cache.inverse_uv(points, camera).cpu().numpy().reshape(box.shape)
                 capture["outputs"][name] = values
         if self.vlm_termination_bottleneck is not None:
-            start_kwargs = ({"start_state": self._termination_start_state}
-                            if getattr(self.config, "vlm_termination_start_proprio", False) else {})
-            self._term_logits = self.vlm_termination_bottleneck(layers, valid, state, **start_kwargs)
+            self._term_logits = self._termination_readout(layers, valid, state)
         return banks, uv
 
     @native_compute

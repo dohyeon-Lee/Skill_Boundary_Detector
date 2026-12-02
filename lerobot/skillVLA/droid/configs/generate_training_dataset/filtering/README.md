@@ -9,8 +9,8 @@ and conversion. Edit one `filter_config.yaml`, then run:
 ./filter_dataset.sh --verify   # decode every output video and validate alignment
 ```
 
-The current YAML reads `dataset_DROID/play_data` and creates the conservative
-`dataset_DROID/play_data_noops`, using the same weak preset as
+The current YAML reads `dataset_DROID/coffee_making_v3` and creates the conservative
+`dataset_DROID/coffee_making_v3_noops`, using the same weak preset as
 `coffee_making_noops` and `coffee_making_v2_noops`. Existing data, global training selection and
 running jobs stay untouched. A changed rule requires a different `output_name`;
 partial episode caches resume only under the same request. Storage errors stop

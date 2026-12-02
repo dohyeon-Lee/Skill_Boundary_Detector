@@ -28,6 +28,7 @@ from train_skills_config import (  # noqa: E402
     resolve_path,
     resolve_run_checkpoint,
     resolve_skillvla_dataset_run,
+    resolve_selected_ft_data,
     resolve_transition_randomization,
     resolve_training_episodes,
     training_episode_suffix,
@@ -1127,6 +1128,7 @@ def _checkpoint_terminator_contract(source: dict, checkpoint: Path) -> dict:
 def build_settings(
     config: dict, *, architecture_override: str | None = None
 ) -> dict:
+    config = resolve_selected_ft_data(config)
     removed = {
         "terminator",
         "image_only_terminator",

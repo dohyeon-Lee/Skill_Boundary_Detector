@@ -2,9 +2,9 @@
 
 These are ordinary pi05 policies: no SkillVLA bottlenecks, DP, FSQ, Predictor,
 Terminator, or skill labels are required. Both stages default to the official
-LeRobot `models/pi05_droid` weights. The current PT/FT YAMLs explicitly select
-`coffee_making_noops/all`; remove their `dataset` entry to inherit the active
-DROID global dataset/group instead.
+LeRobot `models/pi05_droid` weights. PT inherits the active DROID global
+dataset/group. FT has an explicit
+`dataset` override; remove that entry to inherit the global selection too.
 The existing LIBERO pi05 native trainer, processor saving, flow-matching loss,
 AdamW and checkpoint format are reused.
 
@@ -23,8 +23,8 @@ cd ../FT
 Each stage has exactly one editable YAML, `pi05_PT_config.yaml` or
 `pi05_FT_config.yaml`. `--config PATH` and `TRAIN_PI05_CONFIG` can select another
 configuration. An optional `dataset: {name: success_5k, group: without_deformable}`
-overrides the global selection for that stage. Otherwise the current global
-`coffee_making/all` means all 25 converted coffee demonstrations.
+overrides the global selection for that stage. Otherwise the global name/group
+determines the converted dataset and complete episode selection.
 
 Set FT `episode_ids: [0, 1]` to select two demonstrations without deleting,
 renumbering or rebuilding the corpus. Output names include an episode selection
@@ -36,6 +36,18 @@ normalization only on the selected episodes, without modifying the source data.
 
 ## Interface and defaults
 
+`action_space` in either PT/FT YAML selects `joint_velocity` (default) or
+`joint_position` (recorded absolute target angles in radians, not measured
+angles and not angle differences). Both use seven measured joint angles plus
+gripper as proprioception, and keep the gripper action absolute. Position mode
+requires `source.action.joint_position` in the converted data and dataset-fitted
+normalization; official velocity normalizers cannot be reused. It creates a
+separate `*_pi05_joint_position` view and `_joint_position` run suffix without
+re-encoding video or changing the velocity dataset. The official pi05_droid
+weights remain the warm start, with a fresh optimizer for a new run. Deploy a
+position-trained policy using absolute joint targets and its saved normalizer,
+rather than passing those outputs to the DROID velocity adapter.
+
 The [official DROID adapter](https://github.com/Physical-Intelligence/openpi/blob/main/src/openpi/policies/droid_policy.py)
 uses an exterior view plus wrist, 7 measured joint positions plus gripper state,
 and 7 joint velocity commands plus an absolute gripper action. The
@@ -43,19 +55,28 @@ and 7 joint velocity commands plus an absolute gripper action. The
 has a 15-step prediction horizon. We preserve that interface and horizon:
 
 - Select exterior_1 or exterior_2 explicitly; coffee has only exterior_1.
-  Both camera names map to the official base/wrist slots. The absent third
-  slot receives a false mask, rather than duplicating a real camera.
+  Both camera names map to the official base/wrist slots. As in the project's
+  LIBERO and SkillVLA workflows, only these two real images are encoded; the
+  official adapter's masked third slot is omitted to avoid its image/token
+  computation. The original pi05_droid weights remain unchanged at warm start.
+  Full-state resume also supports removing the exact legacy masked right-wrist
+  slot while keeping both real cameras, normalizers, optimizer, scheduler and
+  W&B history. Other camera changes are rejected.
 - Inputs are resized with padding to 224, preserving aspect ratio. Language
   comes from each episode's recorded task; normalized state is discretized by
   the existing pi05 state tokenizer. No EEF start-position grounding is applied
   to joint angles, and no relative-action subtraction is applied to velocities.
+  Optional `language_prompt` overrides only the instruction, preserving source
+  metadata and the appended normalized state. PT currently uses
+  `Interact with objects`; null keeps recorded tasks. The override is saved in
+  the policy/processor and reused at inference. Padding remains fixed at 200.
 - Actions/proprio have 8 real dimensions, padded by pi05 to its 32D internal
   interface. `vla_chunk_size` and `vla_replan_steps` inherit global (15 / 8).
 - Quantile normalization uses the target converted dataset by default.
   `normalization_stats: pretrained` requires actual saved state/action
   normalizer tensors; the bare official download has none and is rejected in
   that mode. Resume always retains its saved statistics.
-- PT: batch16/workers8, LR2.5e-5, constant after warmup1000, 100k steps, 10k saves.
+- PT: batch16/workers12, LR2.5e-5, constant after warmup1000, 100k steps, 10k saves.
   FT: batch16/workers4, LR2.5e-5, warmup500, 10k steps, 1k saves. These defaults
   follow the project's LIBERO runs, not a claim to reproduce PI's pretraining.
 - VLM, vision and Expert are all trainable; no LoRA. Gradient checkpointing is

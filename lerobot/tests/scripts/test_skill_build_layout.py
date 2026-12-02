@@ -42,7 +42,7 @@ def test_build_modules_live_under_their_own_configs(directory: Path, filename: s
             SKILLVLA_SRC / "add_skill_latents_to_dataset.py",
         ),
         (
-            CONFIGS / "train_skills/skill_eval/fsq_codebook/src/encode_latents.sbatch",
+            CONFIGS / "train_skills/FSQ/eval/src/encode_latents.sbatch",
             SKILLVLA_SRC / "encode_FSQ_skills.py",
         ),
     ],

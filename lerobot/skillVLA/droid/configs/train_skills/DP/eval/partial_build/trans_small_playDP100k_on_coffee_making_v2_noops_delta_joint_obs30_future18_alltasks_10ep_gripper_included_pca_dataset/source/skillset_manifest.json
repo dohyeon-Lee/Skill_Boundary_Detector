@@ -1,0 +1,161 @@
+{
+  "schema_version": 1,
+  "evaluation_source": "droid_subset",
+  "dataset_name": "coffee_making_v2_noops_joint_velocity",
+  "dataset_dir": "/data1/dohyeon/Skill_Boundary_Detector/dataset_DROID/coffee_making_v2_noops_joint_velocity",
+  "dataset_marker_sha256": "a6525d0d956c3f20b17840acfb134ca5835b9119c07dd2791f240e2ec6484453",
+  "source_tasks": [],
+  "policy_path": "/data1/dohyeon/Skill_Boundary_Detector/outputs_DROID/DP/play_data_noops_delta_joint_future_only_obs30_future18_transformer_constLR_small_yonsei/checkpoints/100000/pretrained_model",
+  "checkpoint_sha256": {
+    "config.json": "fe1b98cdbde1be5240b0fbfbbbaf475a528b2c2f6d197fe4927b2541052a31bd",
+    "model.safetensors": "8618052f0f4c1d0709be9eb0f18f54f332fdf39fd8626808b3e2c4186e1874cd",
+    "policy_preprocessor.json": "99250c68098e7bb378f489f934bb948e3b9761f099b9e1705af6341818a832b7",
+    "policy_postprocessor.json": "f509a69d16c114547e57bfc08fad14fa222b1d44833d5a742e40be3f679b443f",
+    "policy_postprocessor_step_0_unnormalizer_processor.safetensors": "8e83465aa8a863d174d34cfc03fcbbf90f51e4ca8ea3efee2209520fba4a4c9f",
+    "policy_preprocessor_step_3_normalizer_processor.safetensors": "8e83465aa8a863d174d34cfc03fcbbf90f51e4ca8ea3efee2209520fba4a4c9f"
+  },
+  "image_key": "observation.images.image",
+  "evaluation_episodes": [
+    {
+      "episode_index": 0,
+      "task_index": 0,
+      "selection_task_id": 0,
+      "length": 918
+    },
+    {
+      "episode_index": 1,
+      "task_index": 0,
+      "selection_task_id": 0,
+      "length": 699
+    },
+    {
+      "episode_index": 2,
+      "task_index": 0,
+      "selection_task_id": 0,
+      "length": 734
+    },
+    {
+      "episode_index": 3,
+      "task_index": 0,
+      "selection_task_id": 0,
+      "length": 754
+    },
+    {
+      "episode_index": 4,
+      "task_index": 0,
+      "selection_task_id": 0,
+      "length": 825
+    },
+    {
+      "episode_index": 5,
+      "task_index": 0,
+      "selection_task_id": 0,
+      "length": 831
+    },
+    {
+      "episode_index": 6,
+      "task_index": 0,
+      "selection_task_id": 0,
+      "length": 653
+    },
+    {
+      "episode_index": 7,
+      "task_index": 0,
+      "selection_task_id": 0,
+      "length": 808
+    },
+    {
+      "episode_index": 8,
+      "task_index": 0,
+      "selection_task_id": 0,
+      "length": 838
+    },
+    {
+      "episode_index": 9,
+      "task_index": 0,
+      "selection_task_id": 0,
+      "length": 898
+    }
+  ],
+  "pca_scope": "dataset",
+  "pca_episode_ids": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29,
+    30,
+    31,
+    32,
+    33,
+    34,
+    35,
+    36,
+    37,
+    38,
+    39,
+    40,
+    41,
+    42,
+    43,
+    44,
+    45,
+    46,
+    47,
+    48,
+    49,
+    50
+  ],
+  "action": {
+    "dim": 8,
+    "mode": "dataset",
+    "relative_exclude_joints": [
+      "gripper"
+    ],
+    "gripper_mode": "discrete",
+    "gripper_indices": [
+      7
+    ],
+    "gripper_values": [
+      0,
+      1
+    ],
+    "gripper_threshold": 0.5
+  },
+  "probe": {
+    "exclude_indices": []
+  },
+  "detector": {
+    "noise_scheduler_type": "DDIM",
+    "num_inference_steps": 10,
+    "eval_at_step": 7,
+    "replan_interval": 8,
+    "n_gmm_components": 5,
+    "min_skill_len": 10
+  }
+}

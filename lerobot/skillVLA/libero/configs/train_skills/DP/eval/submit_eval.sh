@@ -49,6 +49,7 @@ echo "DP: history=${DP_ABLATION_N_OBS_STEPS}, max prediction=${DP_ABLATION_PREDI
 echo "Partial build: ${DP_ABLATION_ARTIFACT_DIR}"
 echo "Report: ${DP_ABLATION_OUTPUT_DIR}/index.html"
 echo "Cache: ${DP_ABLATION_CACHE_STATUS}"
+echo "GPU jobs: ${DP_ABLATION_NUM_GPUS:-1} (one GPU each; one full-corpus report)"
 [ "${MODE}" = plan ] && exit 0
 if [ "${DP_ABLATION_CACHE_READY}" = true ]; then
   REPORT_ONLY=true
@@ -76,4 +77,33 @@ SBATCH_ARGS=(--job-name=LIBERO_DP_SBD_eval --partition="${DP_ABLATION_PARTITION}
 [ "${DP_ABLATION_DEVICE}" = cuda ] && SBATCH_ARGS+=(--gres="${DP_ABLATION_GRES}")
 [ -n "${DP_ABLATION_NODELIST}" ] && SBATCH_ARGS+=(--nodelist="${DP_ABLATION_NODELIST}")
 [ -n "${DP_ABLATION_EXCLUDE_NODES}" ] && SBATCH_ARGS+=(--exclude="${DP_ABLATION_EXCLUDE_NODES}")
+if [ "${DP_ABLATION_NUM_GPUS:-1}" -gt 1 ]; then
+  if [ "$(submit_job_scheduler)" != slurm ] || [ "${SBD_SLURM_SUBMIT_MODE:-sbatch}" != sbatch ]; then
+    echo "Multi-GPU DP evaluation requires separate Slurm sbatch jobs (use --yonsei)." >&2
+    exit 2
+  fi
+  mkdir -p "${DP_ABLATION_ARTIFACT_DIR}"
+  POOL_WORK="$(mktemp -d "${DP_ABLATION_ARTIFACT_DIR}/pool-XXXXXX")"
+  "${PYTHON}" "${SCRIPT_DIR}/src/slurm_pool.py" prepare \
+    --settings-file "${DP_ABLATION_SETTINGS_FILE}" --work-dir "${POOL_WORK}"
+  CACHE_ARGS=("${SBATCH_ARGS[@]}")
+  CACHE_ARGS[0]=--job-name=LIBERO_DP_cache
+  CACHE_ID="$(sbatch --parsable "${CACHE_ARGS[@]}" --array="0-$((DP_ABLATION_NUM_GPUS - 1))" \
+    --export="ALL,LIBERO_DP_EVAL_DIR=${SCRIPT_DIR},LIBERO_DP_EVAL_CONFIG=${CONFIG},SBD_DP_POOL_WORK=${POOL_WORK},SBD_DP_POOL_STAGE=worker" \
+    "${SCRIPT_DIR}/src/run_pool.sbatch")"
+  CACHE_ID="${CACHE_ID%%;*}"
+  [[ "${CACHE_ID}" =~ ^[0-9]+$ ]] || { echo "Could not identify GPU array job: ${CACHE_ID}" >&2; exit 1; }
+  CPU_ARGS=(--job-name=LIBERO_DP_report --partition="${DP_BUILT_REPORT_CPU_PARTITION}"
+    --qos="${DP_BUILT_REPORT_CPU_QOS}" --cpus-per-task="${DP_ABLATION_CPUS}" --mem="${DP_ABLATION_MEM}"
+    --time="${DP_ABLATION_TIME}" --dependency="afterany:${CACHE_ID}"
+    --export="ALL,LIBERO_DP_EVAL_DIR=${SCRIPT_DIR},LIBERO_DP_EVAL_CONFIG=${CONFIG},SBD_DP_POOL_WORK=${POOL_WORK},SBD_DP_POOL_STAGE=merge")
+  [ -n "${DP_BUILT_REPORT_CPU_ACCOUNT}" ] && CPU_ARGS+=(--account="${DP_BUILT_REPORT_CPU_ACCOUNT}")
+  if ! REPORT_ID="$(sbatch --parsable "${CPU_ARGS[@]}" "${SCRIPT_DIR}/src/run_pool.sbatch")"; then
+    scancel "${CACHE_ID}"
+    echo "Report submission failed; GPU array ${CACHE_ID} cancelled." >&2
+    exit 1
+  fi
+  echo "GPU array: ${CACHE_ID}; CPU report: ${REPORT_ID}; plan: ${POOL_WORK}/pool.json"
+  exit 0
+fi
 submit_job "${SBATCH_ARGS[@]}" "${SCRIPT_DIR}/src/run_eval.sbatch"

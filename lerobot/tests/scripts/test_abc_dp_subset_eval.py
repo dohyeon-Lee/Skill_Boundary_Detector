@@ -20,6 +20,57 @@ CONFIG = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(CONFIG)
 
 
+def test_paired_power_video_pages_share_episode_keys_and_media(tmp_path, monkeypatch):
+    import types
+    import video_report
+    root = tmp_path / "report"
+    assets = root / "src"
+    assets.mkdir(parents=True)
+    dataset = tmp_path / "dataset"
+    (dataset / "meta").mkdir(parents=True)
+    (dataset / "meta/info.json").write_text(json.dumps({"fps": 20}))
+    model = tmp_path / "model"
+    model.mkdir()
+    (model / "config.json").write_text(json.dumps({"n_obs_steps": 20, "horizon": 24}))
+    (root / "video.mp4").write_bytes(b"shared video fixture")
+    monkeypatch.setitem(sys.modules, "codebook_visualizer", types.SimpleNamespace(
+        _load_episodes_meta=lambda _: None,
+        _episode_row=lambda *args: {"tasks": ["same scene"], "task_indices": [7]},
+    ))
+    monkeypatch.setitem(sys.modules, "dp_skillset_eval", types.SimpleNamespace(
+        _episode_video_metadata=lambda *args, **kwargs: {"video_src": "../../video.mp4"},
+    ))
+    def save_gallery(folder, title, cards, filename="index.html"):
+        (folder / filename).write_text("<html><head></head><body><h1>" + title + "</h1>"
+                                      + "".join(caption for _, caption, _ in cards) + "</body></html>")
+    monkeypatch.setitem(sys.modules, "skillset_boundary_viz", types.SimpleNamespace(
+        render_skillset_card=lambda *args, **kwargs: kwargs["episode_video"], save_gallery=save_gallery,
+    ))
+    settings = dict(report_root=str(root), output_dir=str(assets), report_image_key="image",
+                    target_task="libero_90",
+                    boundary_variants=[dict(name=f"b{p}", score_power=p) for p in [2, 1]],
+                    experiments=[dict(name=f"power{p}", boundary=f"b{p}", metric="covariance_gated_cosine") for p in [2, 1]])
+    rows = {episode: [(f"power{p}", dict(n_frames=50, boundaries=np.array([20]),
+                                       replan_ts=np.arange(0, 50, 5), smooth=np.zeros(10),
+                                       score=np.zeros(10), threshold=1)) for p in [2, 1]]
+            for episode in [100, 103]}
+    video_report.render_video_report(settings, rows, {7: [100, 103]},
+                                     dict(dataset_dir=str(dataset), policy_path=str(model), evaluation_source="libero_subset"))
+    landing = (root / "index.html").read_text()
+    assert "together_task_7.html" in landing
+    paired = (assets / "players/together_task_7.html").read_text()
+    assert "__RESULTS__" not in paired
+    assert paired.count('"episodeKeys": ["7:100", "7:103"]') == 2
+    for power in [2, 1]:
+        page = assets / f"players/task_7_power{power}.html"
+        assert page.name in paired
+        assert f"episode 100 · power{power}" in page.read_text()
+        assert f"episode 103 · power{power}" in page.read_text()
+    exported = json.loads((assets / "boundary_results.json").read_text())["episodes"]
+    assert {(row["episode_id"], row["experiment"]) for row in exported} == {
+        (episode, f"power{p}") for episode in [100, 103] for p in [2, 1]}
+
+
 @pytest.fixture
 def setup(tmp_path):
     dataset = tmp_path / "dataset_ABC/abc_sim_all"

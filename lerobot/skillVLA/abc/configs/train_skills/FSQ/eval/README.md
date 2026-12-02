@@ -46,7 +46,7 @@ Switching views preserves playback. Videos are linked rather than copied or
 transcoded. `resume: true` reuses completed checkpoints and their reports.
 
 `src/run_eval.sbatch` is the allocation entry point; the evaluation engine is
-shared with LIBERO. The old ABC `skill_eval/fsq_codebook` directory has moved
+shared with LIBERO. The old ABC `FSQ/eval` directory has moved
 here. The additional analysis/export helpers also live under `src/`:
 
 - `export_top_skill_clips.py`: export clips from an existing report.

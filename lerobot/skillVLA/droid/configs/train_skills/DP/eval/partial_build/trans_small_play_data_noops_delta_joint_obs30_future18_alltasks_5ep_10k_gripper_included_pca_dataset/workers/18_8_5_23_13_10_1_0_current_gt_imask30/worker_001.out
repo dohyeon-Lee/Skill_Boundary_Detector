@@ -1,0 +1,12 @@
+[cpu] threads=4, interop=1, budget=8, episode_workers=2
+[worker 1] cache-only scope: 2 episodes; global calibration remains {'source': 'selected', 'expected_episodes': 5}; no local threshold or report will be published
+Threshold calibration: 2 episodes; report: 2 episodes
+Loading weights from local directory
+  [scheduler] DDIM, steps=10
+[worker 1] policy ready
+  [PCA] fitted from 34,389 anchors across 42 episodes
+[probe 1/1] iid96_r8_true_h18_current_gt · ep0
+[probe 1/1] iid96_r8_true_h18_current_gt · ep3
+[cluster 1/2] iid96_r8_true_h18_current_gt + k5_unanchored · ep0
+[cluster 2/2] iid96_r8_true_h18_current_gt + k5_unanchored · ep3
+[worker 1] raw and GMM caches ready; no local threshold/report generated

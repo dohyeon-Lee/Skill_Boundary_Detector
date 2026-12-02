@@ -17,8 +17,19 @@ LIBERO = LEROBOT / "skillVLA/libero"
 CONFIGS = LIBERO / "configs"
 FSQ_SRC = CONFIGS / "train_skills/FSQ/src"
 EVAL_SRC = CONFIGS / "train_skills/skill_eval/src"
-CODEBOOK_SRC = CONFIGS / "train_skills/skill_eval/fsq_codebook/src"
+CODEBOOK_SRC = CONFIGS / "train_skills/FSQ/eval/src"
 DATA_TOOLS = CONFIGS / "generate_training_dataset/tools"
+
+
+def test_fsq_eval_is_owned_by_fsq_and_uses_standard_entrypoints():
+    directory = CONFIGS / 'train_skills/FSQ/eval'
+    assert not (CONFIGS / 'train_skills/skill_eval/fsq_codebook').exists()
+    assert (directory / 'eval_config.yaml').is_file()
+    launcher = directory / 'submit_eval.sh'
+    assert launcher.is_file() and os.access(launcher, os.X_OK)
+    assert (CODEBOOK_SRC / 'run_eval.sbatch').is_file()
+    for path in [launcher, CODEBOOK_SRC / 'run_eval.sbatch', CODEBOOK_SRC / 'encode_latents.sbatch']:
+        subprocess.run(['bash', '-n', str(path)], check=True)
 
 MOVED = {
     **{name: FSQ_SRC for name in (

@@ -53,7 +53,7 @@ def test_enabled_external_relative_actions_cannot_be_silently_dropped():
         PI05Config._migrate_legacy_config({'use_relative_actions': True})
 
 
-def test_build_uses_velocity_8d_and_masked_third_camera(prepared):
+def test_build_uses_velocity_8d_and_only_two_real_cameras(prepared):
     cfg, plan = prepared
     train = M['build_train_config'](cfg, plan)
     assert train.policy.type == 'pi05' and not train.policy.use_peft
@@ -61,7 +61,9 @@ def test_build_uses_velocity_8d_and_masked_third_camera(prepared):
     assert train.policy.chunk_size == 15 and train.policy.n_action_steps == 8
     assert train.policy.input_features['observation.state'].shape == (8,)
     assert train.policy.output_features['action'].shape == (8,)
-    assert len(train.policy.image_features) == 3
+    assert tuple(train.policy.image_features) == M['IMAGE_KEYS']
+    assert train.policy.empty_cameras == 0
+    assert train.policy.language_prompt == 'Interact with objects'
     assert len(train.rename_map) == 2
     assert not any([train.policy.freeze_action_expert, train.policy.freeze_vision_encoder, train.policy.freeze_language_model])
     assert train.dataset.episodes is None and train.dataloader_multiprocessing_context == 'spawn'
@@ -71,8 +73,8 @@ def test_build_uses_velocity_8d_and_masked_third_camera(prepared):
     images, masks = PI05Policy._preprocess_images(fake, {
         'observation.images.base_0_rgb': torch.zeros(2, 3, 32, 32),
         'observation.images.left_wrist_0_rgb': torch.ones(2, 3, 32, 32)})
-    assert [image.shape for image in images] == [torch.Size([2, 3, 224, 224])] * 3
-    assert [mask.all().item() for mask in masks] == [True, True, False]
+    assert [image.shape for image in images] == [torch.Size([2, 3, 224, 224])] * 2
+    assert [mask.all().item() for mask in masks] == [True, True]
 
 
 def test_episode_selection_is_separate_and_missing_camera_fails(prepared):
@@ -95,6 +97,40 @@ def test_bare_official_checkpoint_cannot_invent_pretrained_stats(prepared):
     cfg, _ = prepared
     cfg['training']['normalization_stats'] = 'pretrained'
     with pytest.raises(ValueError, match='normalization'): M['resolve'](cfg)
+
+
+def test_absolute_joint_targets_use_separate_view_and_matching_statistics(prepared):
+    import pyarrow.parquet as pq
+    cfg, velocity = prepared
+    cfg['action_space'] = 'joint_position'
+    position = M['resolve'](cfg)
+    assert position['dataset'] != velocity['dataset'] and position['output'] != velocity['output']
+    assert position['nonidle_cache_path'] == velocity['nonidle_cache_path']
+    result = M['prepare_training_view'](position)
+    for part in (result / 'data').rglob('*.parquet'):
+        table = pq.read_table(part)
+        action = np.asarray(table['action'].to_pylist())
+        np.testing.assert_array_equal(action[:, :7], table['source.action.joint_position'].to_pylist())
+        np.testing.assert_array_equal(action[:, 7], table['source.action.gripper_position'].to_pylist())
+        np.testing.assert_array_equal(np.asarray(table['observation.state'].to_pylist())[:, :7],
+                                      table['observation.states.joint_state'].to_pylist())
+    stats = json.loads((result / 'meta/stats.json').read_text())
+    original = json.loads((Path(position['source_dataset']) / 'meta/stats.json').read_text())
+    assert stats['action']['q01'][:7] == original['source.action.joint_position']['q01']
+    assert (result / 'videos').resolve() == Path(position['source_dataset']) / 'videos'
+    train = M['build_train_config'](cfg, position)
+    assert train.dataset.root == str(result) and not train.policy.use_relative_actions
+    cfg['training']['normalization_stats'] = 'pretrained'
+    with pytest.raises(ValueError, match='dataset normalization'): M['resolve'](cfg)
+
+
+def test_absolute_joint_targets_require_recorded_targets(prepared):
+    cfg, plan = prepared
+    source = Path(plan['source_dataset']); path = source / 'meta/info.json'
+    info = json.loads(path.read_text()); info['features'].pop('source.action.joint_position')
+    path.write_text(json.dumps(info))
+    cfg['action_space'] = 'joint_position'
+    with pytest.raises(ValueError, match='recorded 7D'): M['resolve'](cfg)
 
 
 def test_portable_idle_cache_does_not_need_original_raw_h5_on_yonsei(prepared, monkeypatch):
@@ -151,3 +187,62 @@ def test_resume_retains_optimizer_scheduler_and_wandb(prepared, monkeypatch, tmp
     assert resumed.scheduler is saved.scheduler and resumed.wandb.run_id == 'same-history'
     changed = copy.deepcopy(desired); changed.rename_map = {}
     with pytest.raises(ValueError, match='camera selection'): M['resume_config'](changed, tmp_path / 'train_config.json')
+
+
+def test_resume_drops_only_legacy_empty_camera_and_retains_training_state(prepared, monkeypatch, tmp_path):
+    from lerobot.configs.train import TrainPipelineConfig
+    from lerobot.optim.optimizers import AdamWConfig
+    cfg, plan = prepared
+    desired = M['build_train_config'](cfg, plan)
+    saved = copy.deepcopy(desired)
+    saved.policy.language_prompt = None
+    saved.policy.input_features[M['LEGACY_EMPTY_CAMERA']] = copy.deepcopy(
+        saved.policy.input_features[M['IMAGE_KEYS'][0]])
+    saved.optimizer = AdamWConfig(lr=1.23e-5)
+    saved.scheduler = saved.policy.get_scheduler_preset()
+    saved.wandb.run_id = 'same-history'
+    scheduler = saved.scheduler
+    monkeypatch.setattr(TrainPipelineConfig, 'from_pretrained', lambda *_a, **_k: saved)
+    resumed = M['resume_config'](desired, tmp_path / 'train_config.json')
+    assert tuple(resumed.policy.image_features) == M['IMAGE_KEYS']
+    assert resumed.resume and resumed.optimizer.lr == 1.23e-5
+    assert resumed.scheduler is scheduler and resumed.wandb.run_id == 'same-history'
+    assert resumed.policy.empty_cameras == 0
+    assert resumed.policy.language_prompt == 'Interact with objects'
+    # Resuming must not silently drop an unexpected real camera or change shapes.
+    for key in ('observation.images.other_camera', M['LEGACY_EMPTY_CAMERA']):
+        saved = copy.deepcopy(desired)
+        feature = copy.deepcopy(saved.policy.input_features[M['IMAGE_KEYS'][0]])
+        if key == M['LEGACY_EMPTY_CAMERA']:
+            feature.shape = (3, 256, 256)
+        saved.policy.input_features[key] = feature
+        with pytest.raises(ValueError, match='image features differ'):
+            M['resume_config'](desired, tmp_path / 'train_config.json')
+
+
+def test_prompt_override_preserves_recorded_task_and_state_and_serializes(tmp_path):
+    from lerobot.policies.pi05.processor_pi05 import Pi05PrepareStateTokenizerProcessorStep
+    from lerobot.policies.pi05.configuration_pi05 import PI05Config
+    from lerobot.types import TransitionKey
+    from lerobot.configs.policies import PreTrainedConfig
+    state = torch.tensor([[0., .5, -1., 1., -.5, .25, .75, 0.]])
+    recorded = ['Freely interact with the objects on the table']
+    batch = {TransitionKey.OBSERVATION: {'observation.state': state},
+             TransitionKey.COMPLEMENTARY_DATA: {'task': recorded}}
+    original = Pi05PrepareStateTokenizerProcessorStep()(batch)
+    step = Pi05PrepareStateTokenizerProcessorStep(language_prompt='Interact with objects')
+    changed = step(batch)
+    first = original[TransitionKey.COMPLEMENTARY_DATA]['task'][0]
+    second = changed[TransitionKey.COMPLEMENTARY_DATA]['task'][0]
+    assert second.startswith('Task: Interact with objects, State: ')
+    assert first.split('State: ', 1)[1] == second.split('State: ', 1)[1]
+    assert batch[TransitionKey.COMPLEMENTARY_DATA]['task'] == recorded
+    assert changed[TransitionKey.OBSERVATION]['observation.state'] is state
+    restored = Pi05PrepareStateTokenizerProcessorStep(**step.get_config())
+    assert restored(batch)[TransitionKey.COMPLEMENTARY_DATA]['task'] == [second]
+    cfg = PI05Config(device='cpu', language_prompt='Interact with objects')
+    cfg.save_pretrained(tmp_path)
+    assert PreTrainedConfig.from_pretrained(tmp_path).language_prompt == cfg.language_prompt
+    for invalid in ('', '   ', 123):
+        with pytest.raises(ValueError, match='language_prompt'):
+            PI05Config(language_prompt=invalid)

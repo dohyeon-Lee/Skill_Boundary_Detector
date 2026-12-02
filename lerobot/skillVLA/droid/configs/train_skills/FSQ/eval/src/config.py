@@ -92,8 +92,10 @@ def build_settings(cfg):
         if ids == []:
             raise ValueError('Global group and FSQ training selection do not intersect')
         source = saved.get('fsq_action_space', 'joint_velocity')
-        if source not in {'joint_velocity', 'delta_pose'} or saved.get('action_dim') != (7 if source == 'delta_pose' else 8):
+        pose_kind = TRAIN['FSQ_ACTION']['pose_source'](source)
+        if saved.get('action_dim') != (7 if pose_kind else 8):
             raise ValueError(f'Unsupported DROID FSQ action contract: {contract_path}')
+        TRAIN['FSQ_ACTION']['validate_pose_source'](dataset, source, fk_review=saved.get('fsq_fk_review'))
         info = json.loads((dataset / 'meta/info.json').read_text())
         if CAMERAS[camera] not in info['features'] or not (dataset / 'videos').is_dir():
             raise FileNotFoundError(f'DROID camera is unavailable: {dataset} / {camera}')
@@ -119,7 +121,7 @@ def build_settings(cfg):
             epochs.append(epoch)
             rows.append(dict(run_name=name, checkpoint=epoch, model_path=str(available[epoch]),
                 contract_path=str(contract_path), dataset_dir=str(dataset), skillset=str(skillset),
-                action_space=source, levels=saved['fsq_quantizer']['levels'], episode_ids=ids,
+                action_space=source, fk_review=saved.get('fsq_fk_review'), levels=saved['fsq_quantizer']['levels'], episode_ids=ids,
                 collection=str(collection / name), output=str(collection / name / 'checkpoints' / f'epoch{epoch:04d}')))
     slurm = cfg.get('slurm', {})
     cpus = slurm.get('cpus', 8)

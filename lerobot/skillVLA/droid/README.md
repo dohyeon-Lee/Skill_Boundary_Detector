@@ -54,6 +54,19 @@ joint targets, measured EEF poses and camera calibration. Its source selection
 keeps whole play trajectories without requiring task-success labels. Other
 sources keep the success-only default.
 
+Realworld recordings with absolute joint targets can also produce a separate
+`<dataset>_delta_pose` DP view. `configs/src/franka_target_pose.py` uses nominal
+Franka base-to-link8 FK on the **recorded target joints**, leaving the measured
+EEF, gripper, original joint targets and source videos intact. No TCP offset
+is fitted or assumed beyond link8. Every measured joint/EEF pair is checked
+against the same FK; `fk_validation.json` and `fk_residuals.npz` record the
+results. The consistency gate is 1 mm / 0.1 degree (not a physical robot
+accuracy claim). A different coordinate convention fails conversion; sparse
+source outliers produce a review-required view and block training. They are
+never silently removed or replaced with FK-derived observations. These FK
+targets describe the nominal pose at the commanded joint angles, not a
+recorded Cartesian command or a guaranteed future achieved pose.
+
 ```bash
 cd lerobot/skillVLA/droid/configs/generate_training_dataset/download_dataset
 ./prepare_dataset.sh --dataset play_data --download --dry-run
@@ -92,21 +105,45 @@ References: [model config](https://github.com/Physical-Intelligence/openpi/blob/
 Controller defaults and the eight `idle_filter` switches live in
 `configs/global_config.yaml`. DP and FSQ choices live in their own YAMLs.
 FSQ chunk length inherits global `vla_chunk_size` unless explicitly overridden.
-FSQ's `fsq_action_space` independently selects `joint_velocity` (default, 8D)
-or `delta_pose` (7D XYZ/rotation-vector increments plus absolute gripper).
+FSQ's single `fsq_action_space` switch independently selects:
+
+| Value | FSQ input / reconstruction |
+| --- | --- |
+| `joint_velocity` | Recorded joint commands 7 + absolute commanded gripper (8D) |
+| `delta_pose_target` | Commanded EEF translation / SO(3) rotation increments 6 + absolute commanded gripper (7D) |
+| `delta_pose_actual` | Recorded measured EEF translation / SO(3) rotation increments 6 + absolute commanded gripper (7D) |
+
+The live YAML defaults to `delta_pose_actual`, FSQ333, with `idle_filter.FSQ`
+remaining false. Old `delta_pose` configs/contracts still mean **target** pose,
+with unchanged output names and conventions. Explicit target and actual modes
+have distinct run names, statistics and resume contracts.
 Changing it preserves the SBD boundary selection in `skillset_seg_name`:
-there is no need to repeat the DP or segmentation build. Pose-space FSQ reads
-the preserved EEF targets/states from the same converted episodes, checks
-alignment against the source skill actions, and reuses the DP convention:
-first target relative to the current measured pose, then consecutive target
-increments in the base frame using SO(3) composition. Boundary augmentation
-recomputes that first anchor after moving a boundary. Gripper axis is 7 for
-velocity and 6 for pose, and always remains absolute.
+there is no need to repeat the DP or segmentation build. All modes validate
+alignment against the original skill actions and preserve the original files.
+Target mode uses recorded Cartesian targets (XYZ + Euler converted to rotvec),
+or nominal Franka FK of absolute joint targets when Cartesian commands are
+absent. FK requires the measured-joint/EEF consistency gate before submission;
+unreviewed inconsistent sources are rejected, never repaired or silently used.
+An explicitly reviewed source may preserve all mismatches via `fsq_fk_review`
+in a private frozen launch config. That review pins every source parquet SHA,
+the source conversion identity, FK model and mismatch count, and is saved in
+the training contract for evaluation/encoding. It is not a global bypass;
+changed data or a broad frame-convention mismatch still fails preflight.
+The first target is relative to the current measured pose, followed by
+consecutive target increments in the base frame using SO(3) composition.
+Actual mode reads `observation.states.ee_state` directly: first delta is zero,
+then consecutive measured-pose increments, with no future shift or command
+substitution. No extra smoothing or frame filtering is applied. Boundary
+augmentation re-anchors either mode after moving a boundary. Gripper axis is
+7 for velocity and 6 for pose; all three modes preserve the same absolute
+commanded gripper, while state anchors retain measured gripper state.
 Pose models and normalization statistics have separate output paths; switching
 representation cannot resume the other representation's checkpoint. Existing
 joint configs/checkpoints keep their original names. FSQ requires the SBD
 completion marker before submission and uses the selected global dataset group
-and its FSQ idle-filter flag for either action representation.
+and its FSQ idle-filter flag for all three action representations. FSQ eval
+and SkillVLA encoding resolve the saved representation from the training
+contract; editing the live YAML cannot switch a saved model's motion source.
 VLA PT launchers inherit `vla_chunk_size` and `vla_replan_steps` directly.
 Real-robot deployment and DROID VLA FT/evaluation are separate follow-up work.
 
@@ -141,10 +178,37 @@ another FSQ or group into an existing output. Resume reuses the encoded tokens.
 
 Both exterior views and wrist source videos/calibration remain available.
 Training reads exterior_1 + wrist without re-encoding; measured EEF XYZ and
-rotation-vector pose6 provide spatial supervision and fullskill pose targets.
-Gripper action is the eighth controller dimension and stays absolute [0,1];
-the fullskill target is EEF pose6 + that command. Joint proprio is never used
-as XYZ. UV uses resized/letterboxed camera intrinsics and per-episode exterior
+rotation-vector pose6 provide spatial supervision. The default fullskill target
+is measured EEF pose6 + gripper state1, following the latest LIBERO
+non-replacement approach. DROID records one gripper state, so this target is
+7D; LIBERO's pose6 + two finger states is 8D. Gripper action remains the eighth controller
+dimension and stays absolute [0,1]. In
+`configs/train_skillVLA/PT/VSA/vsa_train_config.yaml`, choose one:
+
+```yaml
+bspline:
+  tokens: 30
+  weight: 1.0
+  trajectory: eef_pose  # eef_pose | eef_pose_gripper_action | joint_proprio
+```
+
+`eef_pose` keeps measured EEF pose6 and linearly resamples the measured gripper
+state from `observation.state[7]`. It never substitutes the gripper action.
+`joint_proprio` resamples measured joint angles7 + gripper state1
+over the complete selected skill into 30 spline samples. Joint axes use cubic
+interpolation; only gripper state (axis7) uses linear interpolation. The
+`eef_pose_gripper_action` option uses cubic pose6 and holds the gripper command until its next source
+frame. These targets are whole-skill trajectories, not past observation windows
+or spline control coefficients. All choices use the same existing build and
+FSQ codes; each has a distinct training output name and saved normalization.
+Spatial/UV supervision always uses measured EEF pose6. Joint proprio is never used
+as XYZ. With `vlm_termination.start_proprio: true`, both the current and previous
+skill termination conditions read measured joint7 + gripper state at their own
+causal, jittered start. That private Term input stays 8D for either spline
+choice, is normalized with joint-state statistics, and is detached from the VSA
+trunk. Empty/missing trajectory settings preserve historical checkpoint behavior.
+
+UV uses resized/letterboxed camera intrinsics and per-episode exterior
 calibration without mirroring DROID images. The shared historical LIBERO
 projector's mirror is canceled in the stored camera matrix.
 

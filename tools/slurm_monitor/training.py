@@ -5,7 +5,9 @@ Old persistent-shell launches are imported without restarting their trainers.
 """
 from __future__ import annotations
 
+import copy
 import hashlib
+import json
 import os
 import time
 from datetime import datetime, timezone
@@ -27,8 +29,30 @@ def timestamp(value):
     return (parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)).isoformat()
 
 
-def collect(project_root, allocations, known=(), history_days=3):
+def collect(project_root, allocations, known=(), history_days=3, cache=None):
     root = Path(project_root)
+    def read_json(path):
+        if not path:
+            return {}
+        if cache is None:
+            return small_json(path)
+        try:
+            stat = Path(path).stat()
+        except OSError:
+            return {}
+        version = (stat.st_dev, stat.st_ino, stat.st_mtime_ns, stat.st_size, stat.st_uid)
+        key = str(path)
+        saved = cache.get(key)
+        if saved and saved[0] == version:
+            return saved[1]
+        value = small_json(path)
+        if not isinstance(value, dict) or not value:
+            return value  # retry transient read/parse failures on the next poll
+        if len(cache) >= 4096:
+            cache.pop(next(iter(cache)))
+        cache[key] = version, value
+        return value
+
     paths = list((root / ".cache/training_events").glob("*.json"))
     for folder in (".cache/srun_sessions", ".cache/maintenance"):
         paths.extend((root / folder).glob("*/training_status.json"))
@@ -43,7 +67,7 @@ def collect(project_root, allocations, known=(), history_days=3):
         try:
             if path.is_symlink() or path.stat().st_uid != os.getuid():
                 continue
-            record = small_json(path)
+            record = read_json(path)
             if not isinstance(record, dict):
                 continue
             identifier, started = str(record.get("job_id", "")), record.get("started_at")
@@ -55,7 +79,33 @@ def collect(project_root, allocations, known=(), history_days=3):
             key = "training:" + identity
             if key not in known and path.stat().st_mtime < cutoff:
                 continue
-            launch = small_json(manifest)
+            # The journal and session status often describe the same attempt.
+            # A terminal row already has precedence below; avoid enriching the
+            # duplicate a second time only to discard all of that I/O.
+            if rows.get(key, {}).get("terminal"):
+                continue
+            allocation = latest.get(identifier, {})
+            resource = read_json(record.get("resource_status_path", ""))
+            if not isinstance(resource, dict):
+                resource = {}
+            stopped = read_json(root / '.cache/training_stops' / (identity + '.json'))
+            # Completed attempts are immutable unless their explicit lifecycle
+            # records change. Do not reopen their logs/checkpoints (which may
+            # now belong to a later attempt in the same output directory).
+            signature = hashlib.sha256(json.dumps(
+                (record, resource, stopped, {field: allocation.get(field) for field in
+                 ("state", "terminal", "submitted_at", "ended_at")}),
+                sort_keys=True, separators=(",", ":")
+            ).encode()).hexdigest()
+            previous = known.get(key, {}) if isinstance(known, dict) else {}
+            if (previous.get("terminal")
+                    and previous.get("_terminal_signature") == signature):
+                row = copy.deepcopy(previous)
+                row["allocation_state"] = allocation.get("state", "UNKNOWN")
+                if key not in rows or not rows[key]["terminal"]:
+                    rows[key] = row
+                continue
+            launch = read_json(manifest)
             if not isinstance(launch, dict):
                 launch = {}
             logs = {value: read_log(value) for name in ("output", "error")
@@ -63,23 +113,18 @@ def collect(project_root, allocations, known=(), history_days=3):
             outputs = record.get("outputs") or list(dict.fromkeys(
                 output for text in logs.values() for output in output_paths(text)))
             if not outputs and record.get("resource_status_path"):
-                metadata = small_json(Path(record["resource_status_path"]).parent / "trainer.json")
+                metadata = read_json(Path(record["resource_status_path"]).parent / "trainer.json")
                 output = metadata.get("output") if isinstance(metadata, dict) else None
                 if isinstance(output, str) and Path(output).is_absolute():
                     outputs = [output]
             state = record.get("state")
             if state not in {"RUNNING", "WAITING_FOR_WORKER", "COMPLETED", "FAILED", "CANCELLED", "INTERRUPTED"}:
                 continue
-            allocation = latest.get(identifier, {})
-            resource = small_json(record.get("resource_status_path", ""))
-            if not isinstance(resource, dict):
-                resource = {}
             reason = resource.get("reason") or record.get("reason", "")
             if state == "RUNNING" and resource.get("state") == "WAITING_FOR_MEMORY":
                 state = "WAITING_FOR_MEMORY"
             if state == "FAILED" and resource.get("state") == "CANCELLED":
                 state = "CANCELLED"
-            stopped = small_json(root / '.cache/training_stops' / (identity + '.json'))
             if isinstance(stopped, dict) and stopped.get('state') == 'STOPPED':
                 state = 'CANCELLED'
                 reason = 'Slurm Desk에서 이 개별 실행의 종료를 요청했습니다.'
@@ -101,6 +146,8 @@ def collect(project_root, allocations, known=(), history_days=3):
                    "allocation_state": allocation.get("state", "UNKNOWN"),
                    "resource_status_path": record.get("resource_status_path", ""),
                    "parent_run_id": record.get("parent_run_id", "")}
+            if row["terminal"]:
+                row["_terminal_signature"] = signature
             row["training_progress"] = training_progress(row, logs)
             row["conversion_progress"] = conversion_progress(row, launch, logs)
             if not manifest.is_file() and rows.get(key, {}).get("conversion_progress"):
@@ -109,7 +156,7 @@ def collect(project_root, allocations, known=(), history_days=3):
                 row["outputs"] = [row["conversion_progress"]["output"]]
             build_env = launch.get("environment", {})
             pipeline_path = path.with_name("sbd_build_progress.json")
-            pipeline = small_json(pipeline_path)
+            pipeline = read_json(pipeline_path)
             if (isinstance(pipeline, dict) and pipeline.get("kind") == "skillvla_build"
                     and pipeline.get("run_id") == identity):
                 row["sbd_build_launch_path"] = str(pipeline_path)

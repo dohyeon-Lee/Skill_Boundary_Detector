@@ -11,7 +11,7 @@ from PIL import Image
 
 
 ROOT = Path(__file__).resolve().parents[2]
-SRC = ROOT / "skillVLA/libero/configs/train_skills/skill_eval/fsq_codebook/src"
+SRC = ROOT / "skillVLA/libero/configs/train_skills/FSQ/eval/src"
 sys.path.insert(0, str(SRC))
 
 
@@ -947,7 +947,7 @@ def test_report_shows_inline_videos_and_group_playback(tmp_path: Path) -> None:
     assert "images/test_start.png" in data
     assert "images/test_final.png" in data
     assert "videos/episode_00000.mp4" in data
-    assert '<video muted playsinline preload="metadata"' in html
+    assert '<video muted playsinline preload="none"' in html
     assert 'id="videoModal"' not in html
     assert 'class="pair"' not in html
     assert 'class="skill-grid"' in html
@@ -1088,8 +1088,10 @@ def test_maybe_build_compare_waits_for_every_collection(tmp_path: Path) -> None:
     assert "color-code" in linked_html
     assert "clicked code" in linked_html
     assert "linked code(s)" in linked_html
-    assert "GT start" in linked_html
-    assert "GT end" in linked_html
+    # The linked comparison now shares the video-first player, rather than
+    # the retired side-by-side GT start/end image controls.
+    assert "class SkillVideoGrid" in linked_html
+    assert "skill-clip-seek" in linked_html
     assert "task_description" in linked_html
     assert "Cohesion" not in linked_html
     assert "Skill variety" not in linked_html

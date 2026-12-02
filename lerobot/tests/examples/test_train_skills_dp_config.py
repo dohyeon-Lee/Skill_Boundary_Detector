@@ -404,6 +404,19 @@ def test_gaussian_x0hat_mode_resolves_final_boundary_detector_preset(tmp_path: P
     assert "_gaussian_x0hat_globalmean_100p" in settings["skillset_seg_name"]
 
 
+def test_gaussian_build_respects_explicit_probe_axes(tmp_path: Path):
+    config = _config(tmp_path)
+    config.update(skillset_mode="gaussian_x0hat", skillset_probe_exclude_indices=[7],
+                  skillset_gripper_indices=[7], skillset_gripper_values=[0, 1])
+    settings = build_data_settings(config)
+    assert settings["skillset_probe_exclude_indices"] == "7"
+    assert settings["skillset_probe_generation"] == "scheduler_gaussian"
+    assert settings["skillset_gripper_indices"] == "7"
+    assert settings["skillset_gripper_values"] == "0,1"
+    config.pop('skillset_probe_exclude_indices')
+    assert build_data_settings(config)["skillset_probe_exclude_indices"] == ""
+
+
 def test_real_build_data_yaml_resolves_without_fsq_config():
     config = load_config(BUILD_DATA_CONFIG)
     settings = build_data_settings(config)

@@ -178,7 +178,7 @@ def test_realworld_keeps_position_actions_eef_and_dynamic_calibration(source):
     assert dataset[0]['action'].shape == (8,)
     assert dataset[0]['observation.images.image'].shape == (3, 32, 32)
     registry = __import__('runpy').run_path(str(ROOT / 'lerobot/skillVLA/droid/configs/src/dataset_view.py'))
-    with pytest.raises(ValueError, match='no recorded EEF'):
+    with pytest.raises(ValueError, match='no recorded EEF|verified robot/tool model'):
         registry['prepare_view'](output, output.with_name('wrong_eef'), mode='delta_pose')
 
 
@@ -264,6 +264,40 @@ def test_play_selection_freezes_all_episodes_and_quality_without_changing_global
     assert realworld.load_settings(override, dataset='play_data')['success_only'] is True
     assert realworld.load_settings(BASE / 'dataset_config.yaml', dataset='coffee_making')['success_only'] is True
     assert global_file.read_bytes() == before
+
+
+def test_coffee_v3_selection_uses_separate_source_and_preserves_conversion_quality(tmp_path, monkeypatch):
+    global_file = ROOT / 'lerobot/skillVLA/droid/configs/global_config.yaml'
+    before = global_file.read_bytes()
+    cfg = launcher.load_configuration(launcher.arguments(['--dataset', 'coffee_making_v3', '--download', '--dry-run']))
+    prefix = 'dataset_realworld/coffee_making_v3/success/lerobot'
+    assert cfg['hf_source'] == {'repo': 'Dohyeon-Lee-02/SkillVLA', 'path': prefix, 'revision': 'main'}
+    assert Path(cfg['raw_root']) == ROOT / prefix
+    assert Path(cfg['output_path']) == ROOT / 'dataset_DROID/coffee_making_v3'
+    assert Path(cfg['calibration_root']) == ROOT / prefix / 'meta/camera_calibration'
+    frozen = launcher.snapshot_settings(cfg, 8)
+    assert frozen['action_mode'] == 'joint_velocity' and frozen['recorded_action_space'] == 'joint_position'
+    assert frozen['cameras'] == ['exterior_1', 'wrist'] and frozen['success_only'] is True
+    assert frozen['image_size'] == [180, 320] and frozen['video_crf'] == 18
+    assert global_file.read_bytes() == before
+    # Reload only the snapshot, while the active global source is filtered.
+    import copy
+    original_run_path = realworld.runpy.run_path
+    global_loader = realworld.CONFIGS / 'src/global_config_loader.py'
+    active = original_run_path(str(global_loader))['load_global_config'](global_file, resolve_dataset=False)
+    active = copy.deepcopy(active)
+    active['droid_dataset']['name'] = 'play_data_noops'
+    def load(path, *args, **kwargs):
+        if Path(path) == global_loader:
+            return {'load_global_config': lambda *_a, **_k: copy.deepcopy(active)}
+        return original_run_path(path, *args, **kwargs)
+    monkeypatch.setattr(realworld.runpy, 'run_path', load)
+    path = tmp_path / 'frozen.yaml'
+    path.write_text(yaml.safe_dump(frozen))
+    reloaded = realworld.load_settings(path)
+    assert reloaded['droid_dataset']['name'] == 'coffee_making_v3'
+    assert reloaded['source_dataset'] == 'coffee_making_v3' and not reloaded.get('filtered_from')
+    assert reloaded['hf_source'] == cfg['hf_source']
 
 
 def test_play_without_task_success_labels_keeps_full_trajectories(source):

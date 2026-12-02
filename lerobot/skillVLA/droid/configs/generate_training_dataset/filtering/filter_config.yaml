@@ -1,6 +1,6 @@
 # CPU only. Reads a completed conversion; never edits the source or running jobs.
-source_dataset: play_data
-output_name: play_data_noops
+source_dataset: coffee_making_v3
+output_name: coffee_making_v3_noops
 workers: 4
 
 # Remove only the interiors of sustained pauses; preserve motion/gripper transitions.

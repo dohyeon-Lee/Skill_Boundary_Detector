@@ -97,6 +97,9 @@ class Monitor:
         self.threads = []
         self.poll_error = ""
         self.updated_at = None
+        self.training_updated_at = None
+        self.poll_duration_s = None
+        self.training_cache = {}
         self.polling = False
         self.connection = codex.connection_status(self.config)
         for job in self.records.values():
@@ -137,10 +140,11 @@ class Monitor:
         if (row.get("terminal") and previous.get("terminal")
                 and row.get("state") == previous.get("state")
                 and row.get("ended_at") == previous.get("ended_at")
-                and row.get("outputs") == previous.get("outputs")
-                and previous.get("evaluation_progress")):
-            return {"evaluation_progress": previous["evaluation_progress"]}
-        return self.evaluations.enrich(row)
+                and row.get("outputs") == previous.get("outputs")):
+            return {**{key: previous[key] for key in
+                       ("evaluation_progress", "evaluation_error") if key in previous},
+                    "_evaluation_checked": True}
+        return {**self.evaluations.enrich(row), "_evaluation_checked": True}
 
     def snapshot(self):
         with self.lock:
@@ -167,11 +171,13 @@ class Monitor:
                 jobs.append(row)
             jobs.sort(key=lambda row: (row.get("ended_at", "") if row["terminal"] else row.get("submitted_at", ""), row["job_id"]), reverse=True)
             return json.loads(json.dumps({"jobs": jobs, "updated_at": self.updated_at,
+                "training_updated_at": self.training_updated_at, "poll_duration_s": self.poll_duration_s,
                 "polling": self.polling, "error": self.poll_error, "config": self.config,
                 "connection": self.connection, "gpu": self.gpus.snapshot(),
                 "cluster_queue": self.cluster_queue.snapshot()}, ensure_ascii=False))
 
     def poll(self):
+        started = time.monotonic()
         with self.lock:
             if self.polling:
                 return
@@ -190,7 +196,12 @@ class Monitor:
                     return
                 with self.lock:
                     previous = self.jobs.get(key, {})
-                enriched[key] = self.slurm.enrich({**previous, **job})
+                same_terminal = (previous.get("terminal") and job["terminal"]
+                    and "log_paths" in previous
+                    and all(previous.get(field) == job.get(field) for field in
+                            ("state", "ended_at", "exit_code", "work_dir", "job_name")))
+                enriched[key] = ({**previous, **job} if same_terminal else
+                                 self.slurm.enrich({**previous, **job}))
                 enriched[key].update(self.evaluation_status(enriched[key], previous))
             with self.lock:
                 for key, job in enriched.items():
@@ -227,7 +238,7 @@ class Monitor:
                     previous_trainings = {key: dict(row) for key, row in self.data["trainings"].items()}
                 # Filesystem reads and build counters must not hold the same
                 # lock as HTTP snapshots and stop requests.
-                found_training = training.collect(root, allocations, previous_trainings, days)
+                found_training = training.collect(root, allocations, previous_trainings, days, self.training_cache)
                 for key, row in found_training.items():
                     if self.stopping.is_set():
                         break
@@ -246,6 +257,7 @@ class Monitor:
                         if row["terminal"] and row["armed"] and row.get("armed_for_completion") and row["prompt"].strip() and row["delivery"]["status"] == "none":
                             row["delivery"] = {"status": "waiting", "queued_at": now()}
                         self.data["trainings"][key] = row
+                    self.training_updated_at = now()
                     self.save()
                     self.dispatch.set()
             except Exception as error:
@@ -254,6 +266,7 @@ class Monitor:
             finally:
                 with self.lock:
                     self.polling = False
+                    self.poll_duration_s = round(time.monotonic() - started, 3)
 
     def configure(self, values):
         allowed = {"interval", "thread_id", "codex_home", "codex_command", "codex_remote"}
@@ -402,8 +415,11 @@ class Monitor:
 
         def polling():
             while not self.stopping.is_set():
+                started = time.monotonic()
                 self.poll()
-                self.refresh.wait(self.config["interval"])
+                # The configured interval is start-to-start, not an extra
+                # thirty-second sleep after potentially slow shared-disk I/O.
+                self.refresh.wait(max(1, self.config["interval"] - (time.monotonic() - started)))
                 self.refresh.clear()
 
         def sending():

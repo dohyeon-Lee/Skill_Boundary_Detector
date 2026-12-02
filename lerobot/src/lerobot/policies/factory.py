@@ -313,6 +313,13 @@ def make_pre_post_processors(
             # postprocessor exists and the fresh-processor factory is skipped.
             from lerobot.policies.pi05 import processor_pi05  # noqa: F401
 
+            # Reconnect the selected prompt for warm-start/resume and inference,
+            # including checkpoints whose saved processor predates this field.
+            overrides = dict(kwargs.get("preprocessor_overrides") or {})
+            name = "pi05_prepare_state_tokenizer_processor_step"
+            overrides[name] = {**overrides.get(name, {}), "language_prompt": policy_cfg.language_prompt}
+            kwargs["preprocessor_overrides"] = overrides
+
         reconnect_relative_diffusion = None
         if isinstance(policy_cfg, DiffusionConfig) and (
             policy_cfg.use_relative_actions

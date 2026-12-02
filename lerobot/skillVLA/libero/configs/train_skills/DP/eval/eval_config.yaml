@@ -1,32 +1,41 @@
-# GPU 부분빌드가 필요한 설정
-sbd_prediction_horizon: all #all  # 첫 N개 action 또는 all. DP history/최대 길이는 체크포인트에서 읽음.
+# LIBERO 표준 SBD: FSQ333_contrastive_2000_pt_grounded의 segmentation contract 기준.
+# GPU 부분빌드가 필요한 설정 (PCA fit 자체는 CPU).
+sbd_prediction_horizon: all # 예측 24스텝 전체. DP history/최대 길이는 체크포인트에서 읽음.
 replan_interval: 5           # SBD 계산 간격 (원본 프레임)
 gaussian_center: current_gt  # current_gt | previous_action | pure_noise (전체 역확산, SBD=step7 / HTML=7·10 비교)
 pca_scope: dataset          # dataset=전체 데이터 PCA(CPU), selected=평가 에피소드만. 호환되는 기존 전체 PCA는 재사용.
 
 # 캐시가 있으면 CPU만 사용하는 설정
-# Initial mask OFF / terminal mask 24프레임. DP는 fresh 100K Transformer-small(batch 64).
+# Initial mask OFF / terminal mask 24프레임(LIBERO 기본값).
+# 마스크된 terminal 구간은 평균 임계값 계산과 경계 선택에서도 제외.
 initial_mask: false
 gmm_components: 5
 nms_frames: 15
 smooth_window: 7            # 양의 홀수. 1은 스무딩 끔.
 polyorder: 4
-score_power: 1
+score_power: 2
+compare_score_powers: [2, 1] # GPU/PCA/GMM 공유. 각 power의 평균 임계값은 따로 계산.
 peak_curvature_scale: 0   # 0=끄기. 1=전체 후보 피크 평균 곡률 미만 제외, 0.5=평균의 50% 미만 제외. CPU only.
 
 # global outputs_root/DP/<모델명>/checkpoints/<번호>/pretrained_model
-# dp_run_name: libero_90_full_full_grounded_future_only_obs20_future24_transformer_constLR_small
-dp_run_name: libero_90_full_full_grounded_future_only_obs20_future24_transformer_constLR_small_fresh
-# dp_run_name: libero_90_full_full_grounded_future_only_obs20_future24_gru_iid_constLR
-# dp_run_name: libero_90_full_full_grounded_future_only_obs20_future24_gru_iid_constLR_bs256
-dp_checkpoint: 100000
+dp_run_name: libero_90_full_full_grounded_future_only_obs20_future24_transformer_constLR_small
+dp_checkpoint: "10000"      # 표준 FSQ 원본 DP: batch 64, seed 42, checkpoint 010000
 target_dataset: libero_90_full_full
 target_task: libero_90
 
-task_ids: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]  # LIBERO suite ID. 장면별로 정확하게 선택.
-n_episodes: 20                          # 기존 initial=20 평가와 동일한 task별 20개
+# 실제 학습 데이터에 있는 89개 장면 task. suite 51은 학습 데이터에 없음.
+task_ids: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89]
+n_episodes: 20             # task별 앞에서 20개씩, 두 조건 모두 같은 1,780ep.
+# PCA는 전체 데이터 기준. 부분 eval의 평균 임계값은 선택한 평가 ep들로 계산.
+# 전체 빌드의 3,921ep 평균 임계값을 그대로 불러오는 방식은 아님.
 
 # 앞에 모델 특성, 뒤에 _prediction_replan_GMM_NMS_window_polyorder_power_curvature_center가 붙음.
 # 모델 또는 평가 에피소드 선택을 바꾸면 이 기본 이름도 변경.
-output_name: libero90_obs20_future24_tasks0_9_20ep_100k_diff
+output_name: libero90_standard_DP10k_tasks89_20ep
+eval_num_gpus: 4            # 독립적인 1-GPU Slurm 잡 4개 + 전체 통계/HTML CPU 잡 1개.
+
+advanced:
+  eval_workers: 1          # 24GB GPU 한 장에서 DP worker 하나. FP32 표준 유지.
+  eval_cpus_per_task: 8
+  eval_time: '12:00:00'
 # 숨긴 기본값은 src/defaults.py, 적용값은 outputs/<이름>/src/evaluation_settings.json.

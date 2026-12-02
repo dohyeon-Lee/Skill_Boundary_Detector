@@ -501,6 +501,11 @@ class SkillExpertConfig(PreTrainedConfig):
     # Replace the full-plan's two finger qpos with one raw gripper action.
     # Observation inputs and spatial auxiliary state statistics stay 8-D.
     bspline_gripper_action: bool = False
+    # Empty preserves historical dataset contracts. DROID can select its
+    # measured joint trajectory independently of the EEF spatial auxiliaries.
+    bspline_trajectory: str = ""
+    bspline_proprio_q01: list[float] = field(default_factory=list)
+    bspline_proprio_q99: list[float] = field(default_factory=list)
     bspline_gripper_action_range: list[float] = field(default_factory=lambda: [-1.0, 1.0])
     skill_flow_state_conditioned: bool = False
     skill_flow_chunk_multiplier: int = 1
@@ -1523,6 +1528,22 @@ class SkillExpertConfig(PreTrainedConfig):
                 raise ValueError("Legacy Fullskill visual revisions fix the 17+1 split; other splits require the split_v3 revision.")
             if self.skill_flow_latent_best_of_n_enabled or self.newtask_joint_enabled:
                 raise ValueError("Fullskill visual models currently support ordinary PT/standalone FT, not latent Best-of-N or Joint routing.")
+        if self.bspline_trajectory not in {'', 'eef_pose', 'eef_pose_gripper_action', 'joint_proprio'}:
+            raise ValueError('Unsupported bspline_trajectory')
+        if self.bspline_trajectory:
+            joint = self.bspline_trajectory == 'joint_proprio'
+            if (not self.uses_bspline_plan or self.bimanual_spatial_auxiliary
+                    or self.chunk_end_state_dim != 6
+                    or self.skill_plan_state_dim != (8 if joint else 7)
+                    or self.bspline_gripper_action != (self.bspline_trajectory == 'eef_pose_gripper_action')):
+                raise ValueError('DROID Bspline trajectory disagrees with plan/spatial dimensions')
+            if self.bspline_trajectory in {'joint_proprio', 'eef_pose'}:
+                for key in ('bspline_proprio_q01', 'bspline_proprio_q99'):
+                    values = getattr(self, key)
+                    if len(values) != 8 or not all(math.isfinite(v) for v in values):
+                        raise ValueError('Joint Bspline requires finite measured 8D proprio quantiles')
+                if any(hi < lo for lo, hi in zip(self.bspline_proprio_q01, self.bspline_proprio_q99)):
+                    raise ValueError('Joint Bspline proprio quantiles must be ordered')
         if self.bspline_gripper_action and (
             not self.uses_bspline_plan or self.bimanual_spatial_auxiliary
             or self.chunk_end_state_dim not in (6, 8) or self.skill_plan_state_dim != 7
@@ -1546,7 +1567,8 @@ class SkillExpertConfig(PreTrainedConfig):
                 raise ValueError("Bspline tokens must be >=2 and loss weight must be finite and positive.")
             if self.skill_plan_state_dim <= 0:
                 raise ValueError("skill_plan_state_dim must be positive.")
-            if not self.bspline_gripper_action and self.chunk_end_state_dim != self.skill_plan_state_dim:
+            if (not self.bspline_gripper_action and self.bspline_trajectory not in {'joint_proprio', 'eef_pose'}
+                    and self.chunk_end_state_dim != self.skill_plan_state_dim):
                 raise ValueError(
                     "Fullskill Bspline requires chunk_end_state_dim to match "
                     f"skill_plan_state_dim ({self.skill_plan_state_dim}), got "
@@ -2558,7 +2580,8 @@ class SkillExpertConfig(PreTrainedConfig):
             self.vlm_termination_enabled = True
         if self.vlm_termination_start_proprio and (
             not self.uses_detached_termination_bottleneck
-            or self.bimanual_spatial_auxiliary or self.bspline_gripper_action
+            or self.bimanual_spatial_auxiliary
+            or (self.bspline_gripper_action and self.bspline_trajectory != 'eef_pose_gripper_action')
         ):
             raise ValueError("Termination start proprio requires the 8D, non-gripper-action termbn_detach model")
         if self.termination_only_training:
@@ -2880,6 +2903,11 @@ class SkillExpertConfig(PreTrainedConfig):
     @property
     def bspline_plan_quantiles(self) -> tuple[list[float], list[float]]:
         """Plan scales, independent of the untouched proprio/auxiliary scales."""
+        if getattr(self, 'bspline_trajectory', '') == 'joint_proprio':
+            return self.bspline_proprio_q01, self.bspline_proprio_q99
+        if getattr(self, 'bspline_trajectory', '') == 'eef_pose':
+            return (list(self.chunk_end_state_q01) + [self.bspline_proprio_q01[7]],
+                    list(self.chunk_end_state_q99) + [self.bspline_proprio_q99[7]])
         if self.bspline_gripper_action:
             lo, hi = self.bspline_gripper_action_range
             return list(self.chunk_end_state_q01[:6]) + [lo], list(self.chunk_end_state_q99[:6]) + [hi]

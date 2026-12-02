@@ -2,7 +2,8 @@ stage1_common: true
 stage1_component: VSA
 run: {suffix: base}
 
-# Same 9+9 nonproprio / detached-termination model as the running LIBERO gripaction PT.
+# Same 9+9 nonproprio / detached-termination model as the latest LIBERO
+# start-proprio PT; full-skill gripper targets remain measured state.
 architecture:
   name: UV_Bspline_denoising_dualbottleneck_pi05vlm_9_9_noproprio_termbn_detach
   end_pose_mode: xyz
@@ -17,9 +18,15 @@ architecture:
 vision: {image_size: 224, freeze: false}
 action_conditioning: {training_skill_source: gt}
 mask_actions_after_skill_end: true
-bspline: {tokens: 30, weight: 1.0, gripper_action: true}
+bspline:
+  tokens: 30
+  weight: 1.0
+  # eef_pose: measured EEF pose6 + measured gripper state (7D; no replacement)
+  # eef_pose_gripper_action: measured EEF pose6 + gripper command (7D)
+  # joint_proprio: measured joint angles7 + gripper state (8D)
+  trajectory: eef_pose
 skill_flow: {weight: 1.0, chunk_multiplier: 3}
-vlm_termination: {enabled: true, loss_weight: 1.0, target_sigma: 1.0, positive_weight: 2.0, post_end_steps: 10}
+vlm_termination: {enabled: true, start_proprio: true, loss_weight: 1.0, target_sigma: 1.0, positive_weight: 2.0, post_end_steps: 10}
 
 # Chunk15 / execution8 are inherited from DROID global_config.yaml.
 training:

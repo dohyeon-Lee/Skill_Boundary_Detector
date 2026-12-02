@@ -861,6 +861,39 @@ def test_task_consistency_counts_two_empty_outputs_as_agreement() -> None:
     assert metrics["count_conditioned_alignment_pairs"] == 1
     assert metrics["count_conditioned_empty_alignment_pairs"] == 1
     assert metrics["count_conditioned_nonempty_alignment_pairs"] == 0
+    assert metrics["no_split_fraction"] == 2 / 3
+    assert np.isnan(metrics["nonempty_aligned_boundary_f1"])
+
+
+def test_task_skill_count_statistics_include_endpoint_segments(tmp_path) -> None:
+    # Zero, two, three internal boundaries mean one, three, four skills.
+    identity = np.arange(50, dtype=np.float64)
+    task_rows = {i: [("power2", {"boundaries": np.arange(count) + 10})]
+                 for i, count in enumerate([0, 2, 3])}
+    metrics = MODULE._task_consistency_metrics(
+        task_rows, {i: (identity, identity) for i in task_rows}, tolerance_frames=6,
+    )["power2"]
+    assert metrics["total_skills"] == 8
+    assert metrics["mean_skill_count"] == 8 / 3
+    np.testing.assert_allclose(metrics["skill_count_variance"], np.var([1, 3, 4]))
+    np.testing.assert_allclose(metrics["skill_count_std"], np.std([1, 3, 4]))
+    assert (metrics["min_skill_count"], metrics["max_skill_count"]) == (1, 4)
+    assert metrics["median_skill_count"] == 3
+    assert metrics["modal_skill_count"] == 1  # Deterministic tie break.
+    assert metrics["modal_skill_count_fraction"] == 1 / 3
+    assert metrics["no_split_fraction"] == 1 / 3
+    statistics = {"7": {"experiments": {"power2": metrics}}, "overall": {"power2": {
+        "total_skills": 8, "mean_skill_count": 8 / 3,
+        "mean_task_skill_count_variance": metrics["skill_count_variance"], "mean_no_split_fraction": 1 / 3,
+    }}}
+    target = MODULE._write_skill_count_comparison(tmp_path, statistics, tolerance_frames=4)
+    assert "±4-frame" in target.read_text()
+    assert "task_7/index.html" in target.read_text()
+    import csv
+    with (tmp_path / "skill_count_comparison.csv").open() as stream:
+        row = next(csv.DictReader(stream))
+    assert row["task_id"] == "7"
+    assert row["total_skills"] == "8"
 
 
 def test_root_global_comparison_panel_includes_only_global_experiments() -> None:

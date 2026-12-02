@@ -6,7 +6,7 @@ outputs_root: outputs_DROID
 # Change only name + group for ordinary use. All workflows share this choice.
 droid_dataset:
   # 다운로드/변환은 원본 name, 필터링 데이터를 쓰려면 해당 *_noops name을 선택.
-  name: play_data  # success_5k | coffee_making | coffee_making_v2 | coffee_making_v2_noops | coffee_making_noops | coffee_making_noops_2 | play_data | play_data_noops
+  name: play_data_noops  # success_5k | coffee_making | coffee_making_v2 | coffee_making_v3 | coffee_making_v3_noops | coffee_making_v2_noops | coffee_making_noops | coffee_making_noops_2 | play_data | play_data_noops
   # 예: play_data_noops / coffee_making_v2_noops. 각 데이터의 원본도 별도로 보존.
   # 이후 시각화/학습/빌드의 데이터 선택에 적용됨. 실행 중인 잡은 그대로 유지.
   group: all # all | without_deformable (whole episodes; independent of idle_filter)
@@ -47,6 +47,24 @@ droid_dataset:
         repo: Dohyeon-Lee-02/SkillVLA
         path: dataset_realworld/coffee_making/success/lerobot
         revision: main
+
+    # HF coffee_making_v3는 기존 v2와 별도 경로로 다운로드/변환.
+    # ./prepare_dataset.sh --dataset coffee_making_v3 --download --yonsei
+    coffee_making_v3:
+      source_format: realworld_lerobot
+      raw_root: dataset_realworld/coffee_making_v3/success/lerobot
+      calibration_root: dataset_realworld/coffee_making_v3/success/lerobot/meta/camera_calibration
+      converted_dataset: coffee_making_v3
+      training_dataset: coffee_making_v3_joint_velocity
+      recorded_action_space: joint_position
+      camera_mapping: {exterior_1: side_view_1_left, wrist: wrist_left}
+      hf_source:
+        repo: Dohyeon-Lee-02/SkillVLA
+        path: dataset_realworld/coffee_making_v3/success/lerobot
+        revision: main
+
+    coffee_making_v3_noops:
+      filtered_from: coffee_making_v3  # 기존 약한 noops 단계; 원본 v3에서 생성
 
     coffee_making_v2_noops:
       filtered_from: coffee_making_v2  # 기존 noops와 같은 약한 단계, noops_2 아님

@@ -1,4 +1,4 @@
-"""Compare saved LIBERO FT skillsets, aligning subsets by original episode IDs."""
+"""Preview saved LIBERO SBD for the configured source and PCA/mean choices."""
 from __future__ import annotations
 
 import argparse
@@ -18,6 +18,7 @@ ROOT = next(p for p in Path(__file__).resolve().parents if (p / "lerobot/src/ler
 FT_DIR = Path(__file__).resolve().parents[1]
 SHARED = FT_DIR.parents[1] / "train_skills"
 sys.path.insert(0, str(SHARED / "src"))
+sys.path.insert(0, str(FT_DIR / "src"))
 from train_skills_config import (  # noqa: E402
     _merge_global, _read_yaml, resolve_skillvla_dataset_run, resolve_training_episodes,
 )
@@ -61,7 +62,7 @@ def find_skillset(run, contract):
         manifest = json.loads(path.read_text())
         # Native target PCA and reused PT PCA otherwise share the same recipe.
         # Match both directions so a native PCA build cannot pick a PT-PCA cache.
-        expected_pca = contract["segmentation"]["probe"].get("pca_reference_sha256", "")
+        expected_pca = contract["segmentation"].get("probe", {}).get("pca_reference_sha256", "")
         if manifest.get("probe", {}).get("pca_reference_sha256", "") != expected_pca:
             continue
         if manifest["detector"].get("boundary_threshold_mode") == "global_mean":
@@ -115,23 +116,54 @@ def saved_episode(build, episode):
                 threshold=float(np.asarray(curve.get("threshold_val", curve["mean_val"])).item()))
 
 
-def selection(config_path, *, all_episodes=False):
+def output_path(data, comparisons=()):
+    # Relative identities keep the report path stable across lab/Yonsei roots.
+    identity = {key: data.get(key) for key in ('source', 'run', 'relabeled', 'n_episodes', 'episode_ids')}
+    identity['comparisons'] = list(comparisons)
+    digest = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()[:10]
+    return FT_DIR / 'outputs' / f"sbd_preview_{data['source']}_{data['run']}_{digest}"
+
+
+def selection(config_path, *, all_episodes=False, selected_episodes=False, compare_builds=False):
+    from selected_ft_data import build_choices
+    from train_skills_config import resolve_selected_ft_data
+    if all_episodes and selected_episodes:
+        raise ValueError('--all-episodes and --selected-episodes are mutually exclusive')
     raw_config = _read_yaml(config_path)
     # Previewing data must not resolve/load warm-start checkpoints.
     cfg = _merge_global(config_path, {"dataset": raw_config["dataset"]})
+    choices = build_choices(cfg['dataset'])
+    if selected_episodes:
+        cfg = resolve_selected_ft_data(cfg)
     data = dict(cfg["dataset"])
-    if all_episodes:
-        data.update(n_episodes="all", episode_ids=[])
+    data['run'] = choices['run_tag']
+    if not selected_episodes:
+        data.update(prepare_selected=False, n_episodes="all", episode_ids=[])
     primary = {**cfg, "dataset": data}
     root = Path(cfg["project_root"]) / cfg["dataset_root"] / data.get("skillvla_root", "skillvla")
-    reference = load_build(root, data, "FT selection")
+    expected = root / data['source'] / data['run']
+    if not (expected / 'segmentation_contract.json').is_file():
+        raise FileNotFoundError(
+            f"Saved SBD build is missing: {expected}\n"
+            f"Preview scope: {'selected FT episodes' if selected_episodes else 'entire source'}; "
+            f"PCA={choices['pca_source']}, mean={choices['mean_source']}.\n"
+            + ("The selected training build needs preparation." if selected_episodes else
+               f"Build this source with source_dataset: {data['source']}, "
+               f"PCA: {choices['pca_source']}, skillvla_data_mode: {choices['mode']}. "
+               "Use --selected-episodes to preview the separately prepared training subset.")
+        )
+    label = f"{data['source']} · PCA {choices['pca_source'].upper()} · mean {choices['mean_source'].upper()}"
+    reference = load_build(root, data, label)
     episodes = resolve_training_episodes(primary, reference["run"] / "skillvla")
     if episodes is None:
         episodes = list(map(int, reference["metadata"].index))
-    configs = raw_config.get("sbd_preview", {}).get("builds", [])
-    if not configs:
-        configs = [{**data, "label": "Current FT build"}]
-    builds = [load_build(root, item, item["label"]) for item in configs]
+    if compare_builds:
+        configs = raw_config.get("sbd_preview", {}).get("builds", [])
+        if not configs:
+            raise ValueError('--compare-builds requires sbd_preview.builds in the common YAML')
+        builds = [load_build(root, item, item["label"]) for item in configs]
+    else:
+        builds = [reference]
     levels = reference["info"]["skill_fsq_levels"]
     if any(b["fsq"] != reference["fsq"] or b["info"]["skill_fsq_levels"] != levels for b in builds):
         raise ValueError("Compared builds must use the same FSQ encoder/checkpoint and levels")
@@ -159,10 +191,10 @@ def selection(config_path, *, all_episodes=False):
         groups.append(dict(episode_id=episode, original=list(origin), task_id=ref["task_id"],
                            task_episode=ordinals[episode], reference=ref, variants=variants))
     groups.sort(key=lambda group: (group["task_id"], group["task_episode"]))
-    identity = dict(reference=str(reference["run"]), episodes=episodes, builds=[str(b["run"]) for b in builds])
-    digest = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()[:10]
-    output = FT_DIR / "outputs" / f"sbd_comparison_{data['source']}_ep{len(episodes)}_{digest}"
+    output = output_path(data, raw_config.get('sbd_preview', {}).get('builds', []) if compare_builds else [])
     plan = dict(config=str(config_path), output=str(output), episodes=episodes,
+                scope='selected' if selected_episodes else 'source',
+                pca_source=choices['pca_source'], mean_source=choices['mean_source'],
                 builds=[dict(label=b["label"], run=str(b["run"]), skillset=str(b["skillset"])) for b in builds],
                 selection=dict(episode_selection=data.get("episode_selection", "global"),
                                n_episodes=data.get("n_episodes", "all"), episode_ids=data.get("episode_ids", [])))
@@ -289,12 +321,45 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=FT_DIR / "newtask_ft_common_config.yaml")
     parser.add_argument("--dry-run", action="store_true")
-    parser.add_argument("--all-episodes", action="store_true", help="Browse all episodes without changing the FT selection")
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--all-episodes", action="store_true", help="Browse the entire source instead of random combinations")
+    scope.add_argument("--target", "--selected-episodes", dest="selected_episodes", action="store_true",
+                       help="Browse the actual selected FT training build")
+    parser.add_argument("--compare-builds", action="store_true", help="Also compare the saved sbd_preview.builds list")
+    parser.add_argument('--no-build', action='store_true', help='Require saved results; never submit a build')
+    parser.add_argument('--shell', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args()
-    os.environ["CUDA_VISIBLE_DEVICES"] = ""
-    plan, reference, builds, groups = selection(args.config.resolve(), all_episodes=args.all_episodes)
+    random_mode = (not (args.all_episodes or args.selected_episodes or args.compare_builds)
+                   and _read_yaml(args.config)['dataset'].get('n_combinations', 0) != 0)
+    if random_mode:
+        import combination_preview
+        if args.shell:
+            from train_skills_config import print_shell
+            print_shell(combination_preview.resolved_settings(args.config.resolve()))
+            return
+        raise SystemExit(combination_preview.start(args.config.resolve(), dry_run=args.dry_run,
+                                                  no_build=args.no_build))
+    if args.shell:
+        from preview_build import resolved_settings
+        from train_skills_config import print_shell
+        print_shell(resolved_settings(args.config.resolve(), target=args.selected_episodes,
+                                      compare_builds=args.compare_builds))
+        return
+    try:
+        plan, reference, builds, groups = selection(args.config.resolve(), all_episodes=args.all_episodes,
+            selected_episodes=args.selected_episodes, compare_builds=args.compare_builds)
+    except FileNotFoundError as error:
+        if not (args.dry_run or args.no_build):
+            from preview_build import submit
+            print(f'{error}\nPreparing the missing build and HTML (no FT training).', flush=True)
+            raise SystemExit(submit(args.config.resolve(), target=args.selected_episodes,
+                                    compare_builds=args.compare_builds))
+        parser.exit(2, f"SBD preview: {error}\n")
+    except ValueError as error:
+        parser.exit(2, f"SBD preview: {error}\n")
     print(json.dumps(plan, ensure_ascii=False, indent=2), flush=True)
     if not args.dry_run:
+        os.environ['CUDA_VISIBLE_DEVICES'] = ''
         render(plan, reference, builds, groups)
 
 

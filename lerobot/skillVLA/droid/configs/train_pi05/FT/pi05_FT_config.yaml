@@ -5,6 +5,7 @@ stage: ft
 pretrained_model: models/pi05_droid
 tokenizer: models/paligemma-3b-pt-224-tokenizer
 external_camera: exterior_1
+action_space: joint_velocity      # joint_velocity | joint_position (absolute targets; dataset normalization)
 episode_ids: []                   # e.g. [0, 1] for two coffee demonstrations
 run_name: ""
 

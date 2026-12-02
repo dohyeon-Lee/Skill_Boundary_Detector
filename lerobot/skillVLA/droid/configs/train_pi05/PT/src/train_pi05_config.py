@@ -21,6 +21,8 @@ GROUPS = runpy.run_path(str(CONFIGS / 'src/dataset_groups.py'))
 VIEW = runpy.run_path(str(CONFIGS / 'src/dataset_view.py'))
 IDLE = runpy.run_path(str(CONFIGS / 'src/idle_filter.py'))
 CAMERAS = {'exterior_1': 'observation.images.image', 'exterior_2': 'observation.images.image2'}
+IMAGE_KEYS = ('observation.images.base_0_rgb', 'observation.images.left_wrist_0_rgb')
+LEGACY_EMPTY_CAMERA = 'observation.images.right_wrist_0_rgb'
 
 
 def load_config(path):
@@ -59,8 +61,13 @@ def resolve(cfg):
         raise ValueError('stage must be pt or ft')
     if cfg['droid_action_space'] != 'joint_velocity' or cfg['droid_proprio_space'] != 'joint_position' or cfg['droid_fps'] != 15:
         raise ValueError('pi05_droid requires 15Hz, joint velocity actions and joint position proprioception')
+    action_space = cfg.get('action_space', 'joint_velocity')
+    if action_space not in {'joint_velocity', 'joint_position'}:
+        raise ValueError('pi05 action_space must be joint_velocity or joint_position (absolute targets)')
     source = root / cfg['dataset_root'] / cfg['source_dataset']
     dataset = root / cfg['dataset_root'] / cfg['target_dataset']
+    if action_space == 'joint_position':
+        dataset = dataset.with_name(cfg['source_dataset'] + '_pi05_joint_position')
     pretrained = local_path(cfg['pretrained_model'], root)
     tokenizer = local_path(cfg['tokenizer'], root)
     required = [source / 'conversion_manifest.json', source / 'meta/info.json',
@@ -77,6 +84,9 @@ def resolve(cfg):
     if pretrained.joinpath('config.json').is_file() and json.loads((pretrained / 'config.json').read_text()).get('type') != 'pi05':
         raise ValueError('pretrained_model must be an ordinary pi05 checkpoint, not SkillVLA')
     external = cfg.get('external_camera', 'exterior_1')
+    prompt = cfg.get('language_prompt')
+    if prompt is not None and (not isinstance(prompt, str) or not prompt.strip()):
+        raise ValueError('language_prompt must be a nonempty string or null (recorded tasks)')
     if external not in CAMERAS:
         raise ValueError('external_camera must be exterior_1 or exterior_2')
     rename = {CAMERAS[external]: 'observation.images.base_0_rgb',
@@ -85,7 +95,9 @@ def resolve(cfg):
         info = json.loads((source / 'meta/info.json').read_text())
         if info['fps'] != 15 or any(key not in info['features'] for key in rename):
             raise ValueError('Selected converted dataset lacks the required external/wrist cameras or 15Hz timing')
-        if not info.get('droid', {}).get('commanded_joint_velocity_available', True) and not info['droid'].get('derived_joint_velocity_available'):
+        if action_space == 'joint_position' and info['features'].get('source.action.joint_position', {}).get('shape') != [7]:
+            raise ValueError('joint_position requires recorded 7D absolute joint targets')
+        if action_space == 'joint_velocity' and not info.get('droid', {}).get('commanded_joint_velocity_available', True) and not info['droid'].get('derived_joint_velocity_available'):
             raise ValueError('Converted data has no recorded or explicitly derived joint velocity commands')
     selection = GROUPS['select'](cfg, source) if source.is_dir() else None
     allowed = None if selection is None else selection['episode_ids']
@@ -118,6 +130,8 @@ def resolve(cfg):
     norm = training.get('normalization_stats', 'dataset')
     if norm not in {'dataset', 'pretrained'}:
         raise ValueError('normalization_stats must be dataset or pretrained')
+    if action_space == 'joint_position' and norm != 'dataset':
+        raise ValueError('joint_position requires dataset normalization; pi05_droid statistics describe velocity actions')
     keep = training.get('keep_checkpoints', -1)
     if type(keep) is not int or (keep != -1 and keep < 1):
         raise ValueError('keep_checkpoints must be -1 or a positive integer')
@@ -132,6 +146,7 @@ def resolve(cfg):
     warm_label = (pretrained.parents[2].name + '_' + pretrained.parent.name
                   if pretrained.name == 'pretrained_model' else pretrained.name)
     name = f'bs{batch}_{cfg["source_dataset"]}_from_{warm_label}'
+    if action_space == 'joint_position': name += '_joint_position'
     if episodes is not None:
         name += '_ep' + str(len(episodes)) + '_' + hashlib.sha256(json.dumps(episodes).encode()).hexdigest()[:8]
     name = GROUPS['tagged'](name, cfg)
@@ -150,6 +165,7 @@ def resolve(cfg):
             'output': str(root / cfg['outputs_root'] / ('pi05_' + stage.upper()) / name),
             'work_dir': str(root / 'lerobot/skillVLA/droid/configs/train_pi05' / stage.upper()),
             'chunk_size': chunk, 'n_action_steps': replan, 'fps': 15, 'action_dim': 8, 'state_dim': 8,
+            'action_space': action_space, 'language_prompt': prompt,
             'rename_map': rename, 'idle_filter': idle, 'episode_ids': episodes,
             'selection': selection, 'nonidle_cache_path': str(mask) if idle['enabled'] else '',
             'normalization_stats': norm, 'batch_size': batch, 'workers': loader['workers'], 'steps': steps,
@@ -195,6 +211,7 @@ def build_train_config(cfg, plan):
     policy = PreTrainedConfig.from_pretrained(plan['pretrained_model'])
     policy.pretrained_path = Path(plan['pretrained_model'])
     policy.tokenizer_path = plan['tokenizer']
+    policy.language_prompt = plan.get('language_prompt')
     policy.device = cfg.get('device', 'cuda'); policy.dtype = 'bfloat16'
     policy.chunk_size = plan['chunk_size']; policy.n_action_steps = plan['n_action_steps']
     policy.compile_model = False; policy.push_to_hub = False; policy.use_peft = False
@@ -204,8 +221,10 @@ def build_train_config(cfg, plan):
     flags = checkpointing_components(cfg['training']['gradient_checkpointing'])
     policy.gradient_checkpointing = any(flags.values())
     for key, flag in flags.items(): setattr(policy, 'gradient_checkpointing_' + key, flag)
-    policy.input_features = {key: PolicyFeature(FeatureType.VISUAL, (3, 224, 224)) for key in
-        ['observation.images.base_0_rgb', 'observation.images.left_wrist_0_rgb', 'observation.images.right_wrist_0_rgb']}
+    # Like SkillVLA/LIBERO, encode only the selected exterior and real wrist.
+    # Keep the pretrained weights; camera count does not change their shapes.
+    policy.empty_cameras = 0
+    policy.input_features = {key: PolicyFeature(FeatureType.VISUAL, (3, 224, 224)) for key in IMAGE_KEYS}
     policy.input_features['observation.state'] = PolicyFeature(FeatureType.STATE, (8,))
     policy.output_features = {'action': PolicyFeature(FeatureType.ACTION, (8,))}
     policy.normalization_mapping = {'VISUAL': NormalizationMode.IDENTITY,
@@ -236,7 +255,8 @@ def build_train_config(cfg, plan):
 
 
 def prepare_training_view(plan):
-    result = VIEW['prepare_joint_view'](plan['source_dataset'], plan['dataset'], fps=15)
+    result = VIEW['prepare_view'](plan['source_dataset'], plan['dataset'], fps=15,
+                                  mode=plan.get('action_space', 'joint_velocity'))
     if plan['episode_ids'] is None:
         return result
     import pyarrow.parquet as pq
@@ -277,6 +297,22 @@ def resume_config(desired, checkpoint):
             raise ValueError(f'Resume {key} differs; use a new run_name')
     if saved.dataset.episodes != desired.dataset.episodes or saved.rename_map != desired.rename_map:
         raise ValueError('Resume episode/camera selection differs; use a new run_name')
+    old_images, new_images = saved.policy.image_features, desired.policy.image_features
+    if old_images != new_images:
+        # Earlier DROID launches unconditionally added an absent right-wrist
+        # slot. Only remove that exact masked slot; reject real camera changes.
+        legacy = {**new_images, LEGACY_EMPTY_CAMERA: next(iter(new_images.values()))}
+        if tuple(new_images) != IMAGE_KEYS or old_images != legacy:
+            raise ValueError('Resume image features differ; only removal of the legacy empty DROID camera is allowed')
+        saved.policy.input_features = {
+            key: feature for key, feature in saved.policy.input_features.items() if key != LEGACY_EMPTY_CAMERA
+        }
+        print('DROID camera resume: removed masked right-wrist slot; real cameras, model and training state retained', flush=True)
+    saved.policy.empty_cameras = 0
+    if saved.policy.language_prompt != desired.policy.language_prompt:
+        print('DROID prompt resume: ' + repr(saved.policy.language_prompt) + ' -> ' +
+              repr(desired.policy.language_prompt) + '; recorded dataset tasks retained', flush=True)
+    saved.policy.language_prompt = desired.policy.language_prompt
     saved.resume = True
     saved.dataset = desired.dataset; saved.output_dir = desired.output_dir; saved.job_name = desired.job_name
     saved.policy.tokenizer_path = desired.policy.tokenizer_path; saved.policy.device = desired.policy.device
@@ -327,6 +363,8 @@ def run_training(cfg, plan):
             raise FileExistsError('Output exists without a valid full-state checkpoint; preserved: ' + str(output))
         contract = {k: plan[k] for k in ('source_sha256', 'stage', 'chunk_size', 'n_action_steps', 'rename_map', 'episode_ids', 'idle_filter', 'normalization_stats')}
         contract['warm_start'] = str(Path(plan['pretrained_model']).relative_to(Path(plan['project_root'])))
+        if plan.get('action_space', 'joint_velocity') != 'joint_velocity':
+            contract['action_space'] = plan['action_space']
         contract_file = output.parent / '.contracts' / (output.name + '.json')
         if contract_file.exists() and json.loads(contract_file.read_text()) != contract:
             raise ValueError('Run contract changed; choose a new run_name')

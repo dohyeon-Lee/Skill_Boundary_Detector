@@ -95,6 +95,18 @@ def test_legacy_flat_snapshot_never_reads_live_shared_profiles(tmp_path, monkeyp
     }
 
 
+def test_parallel_pipeline_keeps_its_profiles_after_live_profile_changes(tmp_path, monkeypatch):
+    monkeypatch.delenv('SBD_SERVER', raising=False)
+    _, profile, paths = _shared_checkout(tmp_path)
+    bundle = paths['libero'].parent / 'train_skillVLA/FT/.parallel_runs/frozen'
+    (bundle / 'servers').mkdir(parents=True)
+    shutil.copy2(paths['libero'], bundle / 'global_config.yaml')
+    shutil.copy2(profile, bundle / 'servers/shared.yaml')
+    profile.write_text(profile.read_text().replace('shared_qos', 'new_qos'))
+    assert LOADER['server_config_dir'](bundle / 'global_config.yaml') == bundle / 'servers'
+    assert LOADER['load_global_config'](bundle / 'global_config.yaml')['train_qos'] == 'shared_qos'
+
+
 def _checkout(tmp_path: Path, servers: dict[str, str], shared: str = "server: auto\ndataset_root: dataset_filtered\n") -> Path:
     configs = tmp_path / "repo/lerobot/skillVLA/libero/configs"
     (configs / "servers").mkdir(parents=True)

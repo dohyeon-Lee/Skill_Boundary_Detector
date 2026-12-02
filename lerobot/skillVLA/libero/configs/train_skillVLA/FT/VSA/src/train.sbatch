@@ -170,6 +170,7 @@ if [ "${DATASET_EPISODES:-null}" != null ]; then
   TRAIN_ARGS+=(--dataset.episodes="${DATASET_EPISODES}")
 fi
 TRAIN_ARGS+=(
+  --batch_size="${BATCH_SIZE}"
   --num_workers="${NUM_WORKERS}"
   --dataloader_persistent_workers="${DATALOADER_PERSISTENT_WORKERS:-false}"
   --dataloader_prefetch_factor="${DATALOADER_PREFETCH_FACTOR:-4}"
@@ -186,7 +187,11 @@ if [ -n "${DATALOADER_MULTIPROCESSING_CONTEXT:-}" ]; then
   TRAIN_ARGS+=(--dataloader_multiprocessing_context="${DATALOADER_MULTIPROCESSING_CONTEXT}")
 fi
 
-PYTORCH_ALLOC_CONF=expandable_segments:True accelerate launch --num_processes="${NUM_GPUS}" \
+MULTI_GPU_ARGS=()
+if (( NUM_GPUS > 1 )); then
+  MULTI_GPU_ARGS=(--multi_gpu --num_machines=1)
+fi
+PYTORCH_ALLOC_CONF=expandable_segments:True accelerate launch "${MULTI_GPU_ARGS[@]}" --num_processes="${NUM_GPUS}" \
   "${PROJECT_ROOT}/.venv/bin/lerobot-train" "${TRAIN_ARGS[@]}"
 
 echo "DONE -> ${OUTPUT_DIR}"

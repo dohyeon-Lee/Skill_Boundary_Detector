@@ -12,7 +12,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../../src/submit_args.sh"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/../../../../../../.." && pwd)"
-SHARED_DIR="${PROJECT_ROOT}/lerobot/skillVLA/libero/configs/train_skills/skill_eval/fsq_codebook"
+SHARED_DIR="${PROJECT_ROOT}/lerobot/skillVLA/libero/configs/train_skills/FSQ/eval"
 
 export SBD_GLOBAL_CONFIG="${SCRIPT_DIR}/../../../global_config.yaml"
 export FSQ_GT_REPLAY_DOMAIN=mimicgen
@@ -58,4 +58,4 @@ if [ "$(submit_job_slurm_mode)" = srun_existing ]; then
   exit 0
 fi
 
-exec bash "${SHARED_DIR}/submit.sh"
+exec bash "${SHARED_DIR}/submit_eval.sh"

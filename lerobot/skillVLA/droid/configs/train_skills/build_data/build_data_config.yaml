@@ -1,18 +1,19 @@
 # 데이터셋·그룹: global_config.yaml의 droid_dataset 선택을 따름.
-# Joint DP100k. Obs30 / future18, 15Hz.
-dp_run_name: '{source_dataset}_delta_joint_future_only_obs30_future18_transformer_constLR_small{droid_group_suffix}'
-dp_checkpoint: '100000'
+# Play joint DP10k (Yonsei 전송본). Obs30 / future18, 15Hz.
+dp_run_name: '{source_dataset}_delta_joint_future_only_obs30_future18_transformer_constLR_small_yonsei{droid_group_suffix}'
+dp_checkpoint: '10000'
 
-# 경계 검출 — 현재 Joint 13/10 평가와 동일.
+# Play DP10k 평가와 동일: SG13/10, power1, initial30 / terminal24.
 skillset_smooth_window: 13
 skillset_savgol_polyorder: 10
 skillset_score_power: 1
-initial_mask: false
-skillset_terminal_mask_frames: 0
+initial_mask: true
+skillset_terminal_mask_frames: 24
 skillset_replan_interval: 8
 skillset_n_gmm: 5
 skillset_nms_dist: 23  # ceil(VLA chunk 15 * 1.5)
 skillset_min_skill_len: 10
+# PCA/점수에 gripper 포함(기본값), 저장 gripper 액션도 보존.
 
 # GPU 1개에서 에피소드를 자동 분할. CPU는 전체 워커가 공유하는 예산.
 skillset_single_gpu_workers: 8

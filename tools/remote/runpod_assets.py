@@ -11,6 +11,17 @@ import sys
 import tempfile
 
 
+def configure_network():
+    """Match the existing RunPod transfer tools, also when imported as a library."""
+    for key in ('HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'all_proxy'):
+        os.environ.pop(key, None)
+    if not Path(os.environ.get('SSL_CERT_FILE', '/missing')).is_file():
+        for path in ('/etc/ssl/certs/ca-certificates.crt', '/etc/pki/tls/certs/ca-bundle.crt'):
+            if Path(path).is_file():
+                os.environ['SSL_CERT_FILE'] = path
+                break
+
+
 def logical_path(value, *, allow_hidden=False):
     path = PurePosixPath(value)
     if not value or path.is_absolute() or '..' in path.parts or '\\' in value:
@@ -49,6 +60,7 @@ def collect(inputs, root, cache):
 
 
 def prepare(root, inputs, settings):
+    configure_network()
     # Reuse the pinned-reference/hash implementation already used for Pod evals.
     sys.path.insert(0, str(root / 'tools/runpod'))
     import prepare_eval as hf

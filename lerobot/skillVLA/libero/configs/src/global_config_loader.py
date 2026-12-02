@@ -181,7 +181,7 @@ def server_config_dir(path: Path | str) -> Path | None:
     """Find shared live profiles or the private profiles of a frozen bundle."""
     path = Path(path).resolve()
     bundled = path.parent / SERVERS_DIR
-    if ".config_snapshots" in path.parts:
+    if any(part in path.parts for part in (".config_snapshots", ".parallel_runs")):
         return bundled if bundled.is_dir() else None
     for directory in (path.parent, *path.parents):
         shared = directory / SERVERS_DIR

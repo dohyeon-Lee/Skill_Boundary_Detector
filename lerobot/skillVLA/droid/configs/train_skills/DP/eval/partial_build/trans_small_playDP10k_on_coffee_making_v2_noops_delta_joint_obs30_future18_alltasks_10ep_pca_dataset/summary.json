@@ -1,0 +1,482 @@
+{
+  "0": {
+    "true_h18_current_gt_unanchored": {
+      "boundaries": [
+        168,
+        304,
+        328,
+        376,
+        480,
+        560,
+        584,
+        616,
+        680,
+        720,
+        752,
+        776,
+        840
+      ],
+      "denoising_convergence_threshold_value": null,
+      "input_delta_bic": null,
+      "input_delta_bic_by_probe": {
+        "iid96_r8_true_h18_current_gt": null
+      },
+      "input_whitened_spread_by_probe": {
+        "iid96_r8_true_h18_current_gt": null
+      },
+      "descriptor_whitening_scale_by_probe": {
+        "iid96_r8_true_h18_current_gt": [
+          1.4360342025756836,
+          1.3292772769927979,
+          1.1976544857025146,
+          1.0192172527313232,
+          0.8251609802246094,
+          0.7834002375602722,
+          0.5256326794624329
+        ]
+      },
+      "output_delta_bic_mean": NaN,
+      "output_delta_bic_max": NaN,
+      "output_delta_bic_positive_fraction": 0.0,
+      "score_mean": 0.11188424378633499,
+      "score_max": 0.3057222366333008,
+      "selected_k_histogram": {
+        "5": 113
+      },
+      "threshold": 0.12145339697599411,
+      "threshold_scope": "dataset",
+      "threshold_group": "dataset",
+      "threshold_pool_points": 908
+    }
+  },
+  "1": {
+    "true_h18_current_gt_unanchored": {
+      "boundaries": [
+        104,
+        136,
+        168,
+        208,
+        280,
+        368,
+        440,
+        472,
+        544,
+        584,
+        640
+      ],
+      "denoising_convergence_threshold_value": null,
+      "input_delta_bic": null,
+      "input_delta_bic_by_probe": {
+        "iid96_r8_true_h18_current_gt": null
+      },
+      "input_whitened_spread_by_probe": {
+        "iid96_r8_true_h18_current_gt": null
+      },
+      "descriptor_whitening_scale_by_probe": {
+        "iid96_r8_true_h18_current_gt": [
+          1.4360342025756836,
+          1.3292772769927979,
+          1.1976544857025146,
+          1.0192172527313232,
+          0.8251609802246094,
+          0.7834002375602722,
+          0.5256326794624329
+        ]
+      },
+      "output_delta_bic_mean": NaN,
+      "output_delta_bic_max": NaN,
+      "output_delta_bic_positive_fraction": 0.0,
+      "score_mean": 0.11537588387727737,
+      "score_max": 0.3440086841583252,
+      "selected_k_histogram": {
+        "5": 86
+      },
+      "threshold": 0.12145339697599411,
+      "threshold_scope": "dataset",
+      "threshold_group": "dataset",
+      "threshold_pool_points": 908
+    }
+  },
+  "2": {
+    "true_h18_current_gt_unanchored": {
+      "boundaries": [
+        136,
+        160,
+        192,
+        224,
+        248,
+        440,
+        504,
+        544,
+        584,
+        632
+      ],
+      "denoising_convergence_threshold_value": null,
+      "input_delta_bic": null,
+      "input_delta_bic_by_probe": {
+        "iid96_r8_true_h18_current_gt": null
+      },
+      "input_whitened_spread_by_probe": {
+        "iid96_r8_true_h18_current_gt": null
+      },
+      "descriptor_whitening_scale_by_probe": {
+        "iid96_r8_true_h18_current_gt": [
+          1.4360342025756836,
+          1.3292772769927979,
+          1.1976544857025146,
+          1.0192172527313232,
+          0.8251609802246094,
+          0.7834002375602722,
+          0.5256326794624329
+        ]
+      },
+      "output_delta_bic_mean": NaN,
+      "output_delta_bic_max": NaN,
+      "output_delta_bic_positive_fraction": 0.0,
+      "score_mean": 0.11738438159227371,
+      "score_max": 0.3706803321838379,
+      "selected_k_histogram": {
+        "5": 90
+      },
+      "threshold": 0.12145339697599411,
+      "threshold_scope": "dataset",
+      "threshold_group": "dataset",
+      "threshold_pool_points": 908
+    }
+  },
+  "3": {
+    "true_h18_current_gt_unanchored": {
+      "boundaries": [
+        104,
+        136,
+        200,
+        280,
+        384,
+        424,
+        480,
+        512,
+        576,
+        608,
+        656,
+        704
+      ],
+      "denoising_convergence_threshold_value": null,
+      "input_delta_bic": null,
+      "input_delta_bic_by_probe": {
+        "iid96_r8_true_h18_current_gt": null
+      },
+      "input_whitened_spread_by_probe": {
+        "iid96_r8_true_h18_current_gt": null
+      },
+      "descriptor_whitening_scale_by_probe": {
+        "iid96_r8_true_h18_current_gt": [
+          1.4360342025756836,
+          1.3292772769927979,
+          1.1976544857025146,
+          1.0192172527313232,
+          0.8251609802246094,
+          0.7834002375602722,
+          0.5256326794624329
+        ]
+      },
+      "output_delta_bic_mean": NaN,
+      "output_delta_bic_max": NaN,
+      "output_delta_bic_positive_fraction": 0.0,
+      "score_mean": 0.12524257600307465,
+      "score_max": 0.3460685610771179,
+      "selected_k_histogram": {
+        "5": 93
+      },
+      "threshold": 0.12145339697599411,
+      "threshold_scope": "dataset",
+      "threshold_group": "dataset",
+      "threshold_pool_points": 908
+    }
+  },
+  "4": {
+    "true_h18_current_gt_unanchored": {
+      "boundaries": [
+        40,
+        136,
+        160,
+        232,
+        320,
+        480,
+        520,
+        544,
+        600,
+        688,
+        720
+      ],
+      "denoising_convergence_threshold_value": null,
+      "input_delta_bic": null,
+      "input_delta_bic_by_probe": {
+        "iid96_r8_true_h18_current_gt": null
+      },
+      "input_whitened_spread_by_probe": {
+        "iid96_r8_true_h18_current_gt": null
+      },
+      "descriptor_whitening_scale_by_probe": {
+        "iid96_r8_true_h18_current_gt": [
+          1.4360342025756836,
+          1.3292772769927979,
+          1.1976544857025146,
+          1.0192172527313232,
+          0.8251609802246094,
+          0.7834002375602722,
+          0.5256326794624329
+        ]
+      },
+      "output_delta_bic_mean": NaN,
+      "output_delta_bic_max": NaN,
+      "output_delta_bic_positive_fraction": 0.0,
+      "score_mean": 0.11716566234827042,
+      "score_max": 0.45269712805747986,
+      "selected_k_histogram": {
+        "5": 101
+      },
+      "threshold": 0.12145339697599411,
+      "threshold_scope": "dataset",
+      "threshold_group": "dataset",
+      "threshold_pool_points": 908
+    }
+  },
+  "5": {
+    "true_h18_current_gt_unanchored": {
+      "boundaries": [
+        144,
+        168,
+        224,
+        264,
+        456,
+        488,
+        544,
+        592,
+        640,
+        664,
+        720,
+        776
+      ],
+      "denoising_convergence_threshold_value": null,
+      "input_delta_bic": null,
+      "input_delta_bic_by_probe": {
+        "iid96_r8_true_h18_current_gt": null
+      },
+      "input_whitened_spread_by_probe": {
+        "iid96_r8_true_h18_current_gt": null
+      },
+      "descriptor_whitening_scale_by_probe": {
+        "iid96_r8_true_h18_current_gt": [
+          1.4360342025756836,
+          1.3292772769927979,
+          1.1976544857025146,
+          1.0192172527313232,
+          0.8251609802246094,
+          0.7834002375602722,
+          0.5256326794624329
+        ]
+      },
+      "output_delta_bic_mean": NaN,
+      "output_delta_bic_max": NaN,
+      "output_delta_bic_positive_fraction": 0.0,
+      "score_mean": 0.13510099053382874,
+      "score_max": 0.3855230212211609,
+      "selected_k_histogram": {
+        "5": 102
+      },
+      "threshold": 0.12145339697599411,
+      "threshold_scope": "dataset",
+      "threshold_group": "dataset",
+      "threshold_pool_points": 908
+    }
+  },
+  "6": {
+    "true_h18_current_gt_unanchored": {
+      "boundaries": [
+        128,
+        152,
+        192,
+        224,
+        280,
+        432,
+        472,
+        512
+      ],
+      "denoising_convergence_threshold_value": null,
+      "input_delta_bic": null,
+      "input_delta_bic_by_probe": {
+        "iid96_r8_true_h18_current_gt": null
+      },
+      "input_whitened_spread_by_probe": {
+        "iid96_r8_true_h18_current_gt": null
+      },
+      "descriptor_whitening_scale_by_probe": {
+        "iid96_r8_true_h18_current_gt": [
+          1.4360342025756836,
+          1.3292772769927979,
+          1.1976544857025146,
+          1.0192172527313232,
+          0.8251609802246094,
+          0.7834002375602722,
+          0.5256326794624329
+        ]
+      },
+      "output_delta_bic_mean": NaN,
+      "output_delta_bic_max": NaN,
+      "output_delta_bic_positive_fraction": 0.0,
+      "score_mean": 0.1248430609703064,
+      "score_max": 0.3191080093383789,
+      "selected_k_histogram": {
+        "5": 80
+      },
+      "threshold": 0.12145339697599411,
+      "threshold_scope": "dataset",
+      "threshold_group": "dataset",
+      "threshold_pool_points": 908
+    }
+  },
+  "7": {
+    "true_h18_current_gt_unanchored": {
+      "boundaries": [
+        104,
+        144,
+        184,
+        224,
+        424,
+        456,
+        512,
+        552,
+        616,
+        648,
+        672,
+        728,
+        752
+      ],
+      "denoising_convergence_threshold_value": null,
+      "input_delta_bic": null,
+      "input_delta_bic_by_probe": {
+        "iid96_r8_true_h18_current_gt": null
+      },
+      "input_whitened_spread_by_probe": {
+        "iid96_r8_true_h18_current_gt": null
+      },
+      "descriptor_whitening_scale_by_probe": {
+        "iid96_r8_true_h18_current_gt": [
+          1.4360342025756836,
+          1.3292772769927979,
+          1.1976544857025146,
+          1.0192172527313232,
+          0.8251609802246094,
+          0.7834002375602722,
+          0.5256326794624329
+        ]
+      },
+      "output_delta_bic_mean": NaN,
+      "output_delta_bic_max": NaN,
+      "output_delta_bic_positive_fraction": 0.0,
+      "score_mean": 0.12442275881767273,
+      "score_max": 0.27129611372947693,
+      "selected_k_histogram": {
+        "5": 99
+      },
+      "threshold": 0.12145339697599411,
+      "threshold_scope": "dataset",
+      "threshold_group": "dataset",
+      "threshold_pool_points": 908
+    }
+  },
+  "8": {
+    "true_h18_current_gt_unanchored": {
+      "boundaries": [
+        120,
+        144,
+        248,
+        464,
+        552,
+        600,
+        664,
+        688,
+        712,
+        776
+      ],
+      "denoising_convergence_threshold_value": null,
+      "input_delta_bic": null,
+      "input_delta_bic_by_probe": {
+        "iid96_r8_true_h18_current_gt": null
+      },
+      "input_whitened_spread_by_probe": {
+        "iid96_r8_true_h18_current_gt": null
+      },
+      "descriptor_whitening_scale_by_probe": {
+        "iid96_r8_true_h18_current_gt": [
+          1.4360342025756836,
+          1.3292772769927979,
+          1.1976544857025146,
+          1.0192172527313232,
+          0.8251609802246094,
+          0.7834002375602722,
+          0.5256326794624329
+        ]
+      },
+      "output_delta_bic_mean": NaN,
+      "output_delta_bic_max": NaN,
+      "output_delta_bic_positive_fraction": 0.0,
+      "score_mean": 0.13610464334487915,
+      "score_max": 0.3559069037437439,
+      "selected_k_histogram": {
+        "5": 103
+      },
+      "threshold": 0.12145339697599411,
+      "threshold_scope": "dataset",
+      "threshold_group": "dataset",
+      "threshold_pool_points": 908
+    }
+  },
+  "9": {
+    "true_h18_current_gt_unanchored": {
+      "boundaries": [
+        112,
+        160,
+        256,
+        504,
+        592,
+        616,
+        672,
+        720,
+        784,
+        848
+      ],
+      "denoising_convergence_threshold_value": null,
+      "input_delta_bic": null,
+      "input_delta_bic_by_probe": {
+        "iid96_r8_true_h18_current_gt": null
+      },
+      "input_whitened_spread_by_probe": {
+        "iid96_r8_true_h18_current_gt": null
+      },
+      "descriptor_whitening_scale_by_probe": {
+        "iid96_r8_true_h18_current_gt": [
+          1.4360342025756836,
+          1.3292772769927979,
+          1.1976544857025146,
+          1.0192172527313232,
+          0.8251609802246094,
+          0.7834002375602722,
+          0.5256326794624329
+        ]
+      },
+      "output_delta_bic_mean": NaN,
+      "output_delta_bic_max": NaN,
+      "output_delta_bic_positive_fraction": 0.0,
+      "score_mean": 0.10376142710447311,
+      "score_max": 0.37288424372673035,
+      "selected_k_histogram": {
+        "5": 111
+      },
+      "threshold": 0.12145339697599411,
+      "threshold_scope": "dataset",
+      "threshold_group": "dataset",
+      "threshold_pool_points": 908
+    }
+  }
+}

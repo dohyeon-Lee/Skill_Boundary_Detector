@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
+import yaml
 
 PATH = Path(__file__).resolve().parents[2] / 'skillVLA/libero/configs/train_skillVLA/FT/src/visualize_sbd.py'
 spec = importlib.util.spec_from_file_location('libero_ft_sbd_preview', PATH)
@@ -67,3 +68,83 @@ def test_preview_does_not_confuse_pt_reference_and_own_threshold_caches(tmp_path
     own, _ = preview.find_skillset(source / 'FSQ333_ft_own_grounded', contract)
     assert reference.parent.name == 'globalref'
     assert own.parent.name == 'globalmean'
+
+
+@pytest.fixture
+def preview_config(tmp_path, monkeypatch):
+    config = {'project_root': str(tmp_path), 'dataset_root': 'data', 'outputs_root': 'outputs',
+              'dataset': {'source': 'full', 'run': 'FSQ333_2000_ft_grounded',
+                          'prepare_selected': True, 'pca_source': 'ft', 'mean_source': 'pt',
+                          'episode_selection': 'per_task', 'n_episodes': 1, 'episode_ids': [[1], [0]]},
+              'sbd_preview': {'builds': [{'label': 'old comparison', 'source': 'old',
+                                         'run': 'FSQ333_2000_ft_grounded'}]}}
+    path = tmp_path / 'common.yaml'
+    path.write_text(yaml.safe_dump(config))
+    monkeypatch.setattr(preview, '_merge_global', lambda *a: config)
+    def build(root, data, label):
+        assert data['source'] in {'full', 'chosen', 'old'}
+        return {'run': root / data['source'] / data['run'], 'raw': root.parent / data['source'],
+                'metadata': pd.DataFrame({'length': [100, 100, 100]}, index=[0, 1, 2]),
+                'original': {ep: ('full', ep) for ep in range(3)}, 'label': label,
+                'source': data['source'], 'fsq': ('fsq', '2000'), 'info': {'skill_fsq_levels': [3, 3, 3]},
+                'bounds': {'episode_id': np.array([0, 1, 2]), 'task_id': np.array([0, 0, 1])},
+                'skillset': tmp_path / 'curves'}
+    monkeypatch.setattr(preview, 'load_build', build)
+    monkeypatch.setattr(preview, 'saved_episode', lambda build, ep:
+                        {'episode_id': ep, 'task_id': 0 if ep < 2 else 1, 'length': 100})
+    return path, config
+
+
+@pytest.mark.parametrize('pca,mean,tag', [
+    ('ft', 'pt', 'FSQ333_2000_ft_grounded'),
+    ('pt', 'pt', 'FSQ333_2000_ft_grounded_pcapt'),
+    ('ft', 'ft', 'FSQ333_2000_ft_own_grounded'),
+    ('pt', 'ft', 'FSQ333_2000_ft_own_grounded_pcapt')])
+def test_default_previews_entire_source_and_current_choices_not_training_limit(
+        preview_config, monkeypatch, pca, mean, tag):
+    path, config = preview_config
+    config['dataset'].update(pca_source=pca, mean_source=mean)
+    path.write_text(yaml.safe_dump(config))
+    proof = Path(config['project_root']) / 'data/skillvla/full' / tag / 'segmentation_contract.json'
+    proof.parent.mkdir(parents=True)
+    proof.touch()
+    import train_skills_config
+    def forbid_subset(*a):
+        raise AssertionError('Source-wide preview must not materialize/require a selected FT subset')
+    monkeypatch.setattr(train_skills_config, 'resolve_selected_ft_data', forbid_subset)
+    plan, reference, builds, groups = preview.selection(path)
+    assert plan['episodes'] == [0, 1, 2]
+    assert len(groups) == 3 and len(builds) == 1
+    assert reference['run'].name == tag
+    assert plan['selection']['n_episodes'] == 'all'
+    assert plan['selection']['episode_ids'] == []
+    assert plan['scope'] == 'source'
+    assert config['dataset']['n_episodes'] == 1  # Training config remains unchanged.
+
+
+def test_target_uses_prepared_training_build_and_compare_list_is_explicit(preview_config, monkeypatch):
+    path, config = preview_config
+    proof = Path(config['project_root']) / 'data/skillvla/chosen' / config['dataset']['run'] / 'segmentation_contract.json'
+    proof.parent.mkdir(parents=True)
+    proof.touch()
+    import train_skills_config
+    from copy import deepcopy
+    def selected(cfg):
+        result = deepcopy(cfg)
+        result['dataset'].update(source='chosen', prepare_selected=False, episode_ids=[])
+        return result
+    monkeypatch.setattr(train_skills_config, 'resolve_selected_ft_data', selected)
+    monkeypatch.setattr(preview, 'resolve_training_episodes', lambda *a: [1, 2])
+    plan, reference, builds, groups = preview.selection(path, selected_episodes=True)
+    assert plan['scope'] == 'selected' and plan['episodes'] == [1, 2]
+    assert reference['source'] == 'chosen' and len(builds) == 1
+    _, _, builds, _ = preview.selection(path, selected_episodes=True, compare_builds=True)
+    assert [b['source'] for b in builds] == ['old']
+
+
+def test_report_identity_is_independent_of_workspace_root(preview_config, monkeypatch):
+    _, config = preview_config
+    data = config['dataset']
+    first = preview.output_path(data).name
+    monkeypatch.setattr(preview, 'FT_DIR', Path('/remote/project/FT'))
+    assert preview.output_path(data).name == first

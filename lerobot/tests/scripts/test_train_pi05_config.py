@@ -54,6 +54,28 @@ def test_run_names_carry_only_batch_dataset_and_exp(tmp_path: Path) -> None:
     assert not any("lora" in key for key in settings)
 
 
+def test_parallel_ft_per_task_selection_reaches_cli_and_separates_runs(tmp_path):
+    import pandas as pd
+    metadata = tmp_path / "dataset/libero_10_full_2/meta/episodes"
+    metadata.mkdir(parents=True)
+    pd.DataFrame({"episode_index": [0, 1, 2, 3],
+                  "stats/task_index/min": [[0], [0], [1], [1]],
+                  "stats/task_index/max": [[0], [0], [1], [1]]}).to_parquet(metadata / "part.parquet")
+    base = _config(tmp_path)
+    legacy = MODULE.build_settings(base)
+    assert "ft_dataset_episodes" not in legacy  # preserve legacy shell/env selection
+    selected = {"episode_selection": "per_task", "n_episodes": 1, "episode_ids": [[1], [0]]}
+    settings = MODULE.build_settings({**base, "ft_episode_selection": selected})
+    assert settings["ft_dataset_episodes"] == "[1,2]"
+    assert settings["ft_run_name"].startswith(legacy["ft_run_name"] + "_epselect_pertask_ids")
+    other = MODULE.build_settings({**base, "ft_episode_selection": {**selected, "episode_ids": [[0], [1]]}})
+    assert other["ft_output_dir"] != settings["ft_output_dir"]
+    first = MODULE.build_settings({**base, "ft_episode_selection": {**selected, "episode_ids": []}})
+    assert first["ft_dataset_episodes"] == "[0,2]"
+    assert first["ft_run_name"].endswith("_ep1_pertask")
+    assert '--dataset.episodes="${FT_DATASET_EPISODES}"' in (SCRIPT.parents[2] / "FT/src/train.sbatch").read_text()
+
+
 def test_ft_expert_freeze_is_independent_and_separates_outputs(tmp_path):
     cfg = _config(tmp_path, ft_normalization_stats="pt")
     baseline = MODULE.build_settings(cfg)

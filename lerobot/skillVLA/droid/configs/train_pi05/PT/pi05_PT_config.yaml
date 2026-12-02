@@ -1,15 +1,17 @@
-# pi05-specific selection; omit dataset to inherit DROID global_config.yaml.
-dataset: {name: coffee_making_v2_noops, group: all}
+# Dataset inherits DROID global_config.yaml.
+# Optional override: dataset: {name: coffee_making_v3_noops, group: all}
 stage: pt
 pretrained_model: models/pi05_droid
 tokenizer: models/paligemma-3b-pt-224-tokenizer
 external_camera: exterior_1       # exterior_1 | exterior_2; wrist is always used
+language_prompt: Interact with objects  # null = recorded episode language; state tokens are still appended
+action_space: joint_velocity      # joint_velocity | joint_position (recorded absolute joint targets, radians)
 episode_ids: []                   # empty = selected group; otherwise converted episode IDs
 run_name: ""                     # automatic; set a new name for a distinct experiment
 
 training:
   normalization_stats: dataset    # dataset | pretrained (saved processor statistics required)
-  dataloader: {batch_size: 64, workers: 12}
+  dataloader: {batch_size: 16, workers: 12}
   optimizer: {base_lr: 2.5e-5}
   gradient_checkpointing: false   # Expert / LLM / vision 모두 비활성화
   schedule: {steps: 100000, lr_mode: warmup_constant, warmup_steps: 1000, log_every: 100, save_every: 10000}

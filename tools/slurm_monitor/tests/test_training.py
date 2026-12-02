@@ -207,3 +207,103 @@ def test_memory_protection_wait_is_not_terminal_or_automatically_resubmitted(mon
     monitor.poll()
     assert monitor.records[key]['state']=='RUNNING'
     assert not monitor.deliver_one()
+
+
+def test_unchanged_finished_attempt_does_not_reread_logs_or_new_checkpoints(monitor, monkeypatch):
+    import training
+    key = record(monitor, state="COMPLETED", exit_code=0)
+    monitor.poll()
+    saved = dict(monitor.records[key])
+    monkeypatch.setattr(training, "read_log", lambda *args: pytest.fail("Finished logs reopened"))
+    monkeypatch.setattr(training, "training_progress", lambda *args: pytest.fail("Finished checkpoint reopened"))
+    monitor.poll()
+    assert monitor.records[key]["training_progress"] == saved["training_progress"]
+    assert monitor.records[key]["state"] == "COMPLETED"
+
+
+def test_terminal_cache_invalidates_when_explicit_outcome_is_corrected(monitor):
+    key = record(monitor, state="FAILED", exit_code=1)
+    monitor.poll()
+    record(monitor, state="COMPLETED", exit_code=0)
+    monitor.poll()
+    assert monitor.records[key]["state"] == "COMPLETED"
+    assert monitor.records[key]["exit_code"] == 0
+
+
+def test_terminal_cache_keeps_observing_stop_and_resource_records(monitor):
+    root = Path(monitor.config["project_root"])
+    resource = root / "resource.json"
+    resource.write_text('{"state":"FAILED"}')
+    run = "c" * 32
+    key = record(monitor, run, state="FAILED", resource_status_path=str(resource))
+    monitor.poll()
+    resource.write_text('{"state":"CANCELLED","reason":"explicit stop"}')
+    monitor.poll()
+    assert monitor.records[key]["state"] == "CANCELLED"
+    stop = root / ".cache/training_stops" / (run + ".json")
+    stop.parent.mkdir(parents=True, exist_ok=True)
+    stop.write_text('{"state":"STOPPED","ended_at":1796160000}')
+    monitor.poll()
+    assert "개별 실행의 종료" in monitor.records[key]["reason"]
+
+
+def test_active_attempt_refreshes_log_when_status_file_is_unchanged(monitor):
+    root = Path(monitor.config["project_root"])
+    log = root / "train.err"
+    log.write_text("schedule : steps=100000\nINFO step:72K smpl:2M\n")
+    key = record(monitor, error=str(log))
+    monitor.poll()
+    assert monitor.records[key]["training_progress"][0]["step"] == 72000
+    log.write_text("schedule : steps=100000\nINFO step:73K smpl:2M\n")
+    monitor.poll()
+    assert monitor.records[key]["training_progress"][0]["step"] == 73000
+
+
+def test_interrupted_cache_invalidates_when_allocation_changes(monitor):
+    key = record(monitor)
+    monitor.slurm.rows[0].update(state="NODE_FAIL", terminal=True, ended_at="2026-11-09T03:36:33")
+    monitor.poll()
+    assert monitor.records[key]["state"] == "INTERRUPTED"
+    monitor.slurm.rows[0].update(state="RUNNING", terminal=False, ended_at="")
+    monitor.poll()
+    assert monitor.records[key]["state"] == "RUNNING"
+
+
+def test_finished_journal_and_session_duplicate_read_logs_only_once(monitor, monkeypatch):
+    import training
+    root = Path(monitor.config["project_root"])
+    log = root / "train.err"
+    log.write_text("Checkpoint policy after step 100000\n")
+    key = record(monitor, state="COMPLETED", error=str(log))
+    source = root / ".cache/training_events/one.json"
+    duplicate = root / ".cache/srun_sessions/session/training_status.json"
+    duplicate.parent.mkdir(parents=True)
+    duplicate.write_text(source.read_text())
+    original = training.read_log
+    calls = []
+    def read(path):
+        calls.append(path)
+        return original(path)
+    monkeypatch.setattr(training, "read_log", read)
+    monitor.poll()
+    assert calls == [str(log)]
+    assert monitor.records[key]["state"] == "COMPLETED"
+
+
+def test_status_json_cache_reopens_changed_record_without_hiding_completion(monitor, monkeypatch):
+    import training
+    key = record(monitor)
+    source = Path(monitor.config["project_root"]) / ".cache/training_events/one.json"
+    original = training.small_json
+    calls = []
+    def read(path):
+        if str(path) == str(source):
+            calls.append(path)
+        return original(path)
+    monkeypatch.setattr(training, "small_json", read)
+    monitor.poll()
+    monitor.poll()
+    assert len(calls) == 1 and monitor.records[key]["state"] == "RUNNING"
+    record(monitor, state="COMPLETED", exit_code=0)
+    monitor.poll()
+    assert len(calls) == 2 and monitor.records[key]["state"] == "COMPLETED"

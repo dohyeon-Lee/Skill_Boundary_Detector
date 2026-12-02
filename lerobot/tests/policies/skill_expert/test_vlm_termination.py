@@ -236,3 +236,49 @@ def test_extra_starts_are_skill_specific_causal_and_preserve_vsa_rng():
         assert ((starts - gt_start).abs() <= 2).all() and (starts <= 103).all()
         torch.testing.assert_close(item[PAST_START_STATE][valid, 0], starts.float())
         assert (item['skill_start_state'] == -123).all()
+
+
+@pytest.mark.parametrize('trajectory', ['eef_pose', 'eef_pose_gripper_action', 'joint_proprio'])
+def test_droid_fullskill_and_joint_start_term_forward_backward(monkeypatch, tmp_path, trajectory):
+    from lerobot.configs.types import FeatureType, PolicyFeature
+    from lerobot.policies.skill_expert.modeling_skill_expert import SkillExpertPolicy
+    from lerobot.policies.skillVLA.vlm_termination_supervision import PAST_START_STATE_NORMALIZED
+    from test_uv_gt_xyz import goal_batch
+
+    joint = trajectory == 'joint_proprio'
+    model = tiny_vlm_model(monkeypatch, DUAL_BOTTLENECK_TERM_DETACH_LABEL,
+        device='cpu', chunk_size=15, n_action_steps=8,
+        output_features={'action': PolicyFeature(type=FeatureType.ACTION, shape=(8,))},
+        bspline_trajectory=trajectory, bspline_gripper_action=trajectory == 'eef_pose_gripper_action',
+        bspline_gripper_action_range=[0., 1.], skill_plan_state_dim=8 if joint else 7,
+        chunk_end_state_dim=6, chunk_end_state_q01=[-2.]*6, chunk_end_state_q99=[2.]*6,
+        bspline_proprio_q01=[-1.]*8 if trajectory != 'eef_pose_gripper_action' else [],
+        bspline_proprio_q99=[1.]*8 if trajectory != 'eef_pose_gripper_action' else [],
+        vlm_termination_enabled=True, vlm_termination_start_proprio=True)
+    policy = SkillExpertPolicy(model.config)
+    policy.model = model
+    batch = goal_batch()
+    batch.update({'observation.state': torch.zeros(2, 8), 'skill_code': torch.tensor([1, 2]),
+        'skill_decoder_state': torch.zeros(2, 8), 'action': torch.randn(2, 15, 8),
+        'skill_effective_de': torch.tensor([4, 0]),
+        'skill_bspline_states': torch.randn(2, 30, 8 if joint else 7),
+        'skill_start_state_normalized': torch.randn(2, 8),
+        'observation.images.image': torch.rand(2, 3, 4, 4),
+        'observation.images.wrist_image': torch.rand(2, 3, 4, 4),
+        DISTANCE: torch.tensor([-4, 0]), TERMINAL: torch.zeros(2, dtype=torch.bool),
+        PAST_CODES: torch.zeros(2, 11, dtype=torch.long),
+        PAST_VALID: torch.zeros(2, 11, dtype=torch.bool), PAST_UV: torch.zeros(2, 11, 2),
+        PAST_TERMINAL: torch.zeros(2, 11, dtype=torch.bool), PAST_DISTANCE: torch.zeros(2, 11, dtype=torch.long),
+        PAST_START_STATE_NORMALIZED: torch.randn(2, 11, 8)})
+    batch[PAST_VALID][1, 0] = True
+    loss, _ = policy(batch)
+    assert torch.isfinite(loss)
+    loss.backward()
+    assert model.vlm_termination_bottleneck.head[-1].weight.grad.abs().sum() > 0
+    assert model.cond_encoder.model.layers[0].self_attn.q_proj.weight.grad.abs().sum() > 0
+    from lerobot.configs.policies import PreTrainedConfig
+    saved = replace(model.config, visual_bottleneck_width=256, visual_bridge_heads=8)
+    saved.save_pretrained(tmp_path)
+    restored = PreTrainedConfig.from_pretrained(tmp_path)
+    assert restored.bspline_trajectory == trajectory
+    assert restored.bspline_plan_quantiles == model.config.bspline_plan_quantiles

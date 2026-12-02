@@ -51,7 +51,7 @@ snapshot_config() {
   # A legacy self-contained snapshot must never inherit today's live profiles.
   servers_src=""
   case "${config_lib}/" in
-    */.config_snapshots/*)
+    */.config_snapshots/*|*/.parallel_runs/*)
       [ ! -d "${config_lib}/servers" ] || servers_src="${config_lib}/servers"
       ;;
     *)
@@ -93,6 +93,16 @@ snapshot_config() {
     backend_python="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../../.." && pwd)/.venv/bin/python"
     [ -x "${backend_python}" ] || backend_python=python3
     "${backend_python}" "${backend_helper}" --freeze-ft-source "${snap}" || return
+  fi
+  # A queued individual FT job must not reselect its prepared data if the
+  # live build recipe changes. The frozen component overrides the common.
+  if [ -f "${bundle}/newtask_ft_common_config.yaml" ] && \
+      grep -Eq '^[[:space:]]*prepare_selected:[[:space:]]*true([[:space:]]|$)' "${bundle}/newtask_ft_common_config.yaml"; then
+    local selected_helper selected_python
+    selected_helper="$(dirname "${BASH_SOURCE[0]}")/../train_skillVLA/FT/src/selected_ft_data.py"
+    selected_python="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../../.." && pwd)/.venv/bin/python"
+    [ -x "${selected_python}" ] || selected_python=python3
+    "${selected_python}" "${selected_helper}" --freeze-config "${snap}" || return
   fi
   # DROID UUID groups are data contracts too: queued work must not reread a
   # subsequently edited allowlist. Other domains and old snapshots are unchanged.

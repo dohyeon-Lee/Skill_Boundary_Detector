@@ -1,19 +1,20 @@
-# LIBERO nogrip PT100K / Predictor PT100K. 기존 86.29% 평가와 동일한 89태스크·초기 상태.
-# replan 5 / threshold 0.3; Yonsei base_qos, GPU 10개, GPU당 worker 1개.
+# LIBERO nogrip + Term start proprio PT100K / compatible pi05 Predictor PT100K.
+# Trained 89 tasks × 10 distinct initial states; replan 5 / threshold 0.3.
+# Yonsei big_qos, GPU 10개, GPU당 worker 1개.
 model_defaults:
   focus_source: predictor
   pose_source: auto
   expert_xyz_source: auto
 models:
-- label: termbn_detach_100k
-  model_dir: bs16_libero_90_full_full_FSQ333_contrastive_2000_pt_grounded_UV_Bspline_denoising_dualbottleneck_pi05vlm_9_9_noproprio_termbn_detach_vlmtermGT_k10_s1_pw2_w1_vlast9_base
+- label: term_startproprio_PT100k
+  model_dir: bs16_libero_90_full_full_FSQ333_contrastive_2000_pt_grounded_UV_Bspline_denoising_dualbottleneck_pi05vlm_9_9_noproprio_termbn_detach_vlmtermGT_k10_s1_pw2_w1_termstartproprio_vlast9
   checkpoint: '100000'
   external_predictor_model: bs16_FSQ333_contrastive_2000_pt_grounded_libero_90_full_full_predictor_uv_fullvlm_mode2_uvclip
   external_predictor_checkpoint: '100000'
   skill_source: external
   advance_mode: own
   end_mode: termination
-output_name: pt_nogrip100k_pred100k_tasks89_r5_th03
+output_name: pt_nogrip_termstartproprio100k_pred100k_tasks89_r5_th03
 resume: true
 target_task: libero_90
 gt_dataset:

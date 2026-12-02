@@ -69,7 +69,28 @@ def test_terminal_evaluation_reuses_unchanged_saved_counters(monitor, monkeypatc
     monkeypatch.setattr(monitor.evaluations, 'enrich',
                         lambda row: pytest.fail('Ended counters were rescanned'))
     assert monitor.evaluation_status(dict(previous), previous) == {
-        'evaluation_progress': previous['evaluation_progress']}
+        'evaluation_progress': previous['evaluation_progress'], '_evaluation_checked': True}
+
+
+def test_terminal_non_evaluation_is_not_probed_on_every_refresh(monitor, monkeypatch):
+    calls = []
+    monkeypatch.setattr(monitor.evaluations, 'enrich', lambda row: calls.append(row) or {})
+    previous = {**job('COMPLETED'), 'ended_at': '2026-10-24T13:00:00'}
+    previous.update(monitor.evaluation_status(previous, {}))
+    assert monitor.evaluation_status(dict(previous), previous) == {'_evaluation_checked': True}
+    assert len(calls) == 1
+
+
+def test_terminal_allocation_metadata_reused_but_changed_outcome_is_refreshed(monitor, monkeypatch):
+    monitor.slurm.rows = [{**job('COMPLETED'), 'log_paths': [], 'ended_at': '2026-10-24T13:00:00'}]
+    monitor.poll()
+    calls = []
+    monkeypatch.setattr(monitor.slurm, 'enrich', lambda row: calls.append(row) or row)
+    monitor.poll()
+    assert not calls
+    monitor.slurm.rows[0].update(state='FAILED', exit_code='1:0')
+    monitor.poll()
+    assert len(calls) == 1 and monitor.jobs[only(monitor)]['state'] == 'FAILED'
 
 
 def test_slow_training_enrichment_does_not_block_snapshot(monitor, monkeypatch):

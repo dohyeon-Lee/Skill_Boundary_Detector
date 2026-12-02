@@ -168,6 +168,14 @@ def load_stage1_component_config(path: Path | str) -> dict[str, Any]:
     return _merge_global(config_path, merge(_read_yaml(common_path), component))
 
 
+def resolve_selected_ft_data(config):
+    """Opt-in selected FT builds; legacy component configurations stay unchanged."""
+    if config.get('dataset', {}).get('prepare_selected', False):
+        helper = Path(__file__).resolve().parents[2] / 'train_skillVLA/FT/src/selected_ft_data.py'
+        return runpy.run_path(str(helper))['materialized_config'](config)
+    return config
+
+
 def _per_task_training_episodes(data: dict, metadata, dataset_dir: Path) -> list[int]:
     """Translate task-local episode ordinals into the dataset's global IDs."""
     import numpy as np
@@ -873,6 +881,12 @@ def skillset_probe_settings(cfg: dict[str, Any]) -> dict[str, Any]:
         probe_exclude_indices = gripper_indices
     else:
         probe_type, pca_scale_mode, probe_exclude_indices = "pca_action", "std", ""
+
+    # Explicit dimension selection is independent of the probe generation mode.
+    # Explicit arm-only Gaussian ablations can exclude the gripper axis here.
+    explicit_exclude = get_value(cfg, "skillset_probe_exclude_indices", None)
+    if explicit_exclude is not None:
+        probe_exclude_indices = ",".join(as_list(explicit_exclude))
 
     probe_generation = str(
         get_value(

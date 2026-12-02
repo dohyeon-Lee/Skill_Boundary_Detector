@@ -24,6 +24,18 @@ def test_remote_selector_preserves_arguments_and_separator():
     assert M.parse_flags(['--yonsei-plan'])[1:]==(True,False)
 
 
+def test_sbd_preview_uses_build_inputs_and_collects_only_its_html():
+    script = M.ROOT / 'lerobot/skillVLA/libero/configs/train_skillVLA/FT/visualize_sbd.sh'
+    config, resolver, extra = M.config_and_resolver(script, ['--target', '--compare-builds'], {})
+    assert config == script.parent / 'newtask_ft_common_config.yaml'
+    assert resolver == script.parent / 'src/visualize_sbd.py'
+    assert extra == ['--target', '--compare-builds']
+    output = script.parent / 'outputs/sbd_preview_source_hash'
+    record = M.evaluation_spec(script, {'output_dir': str(output), 'n_episodes': 10}, M.ROOT)
+    assert record['output'] == output.relative_to(M.ROOT).as_posix()
+    assert record['episodes'] == 10
+
+
 def test_only_recipe_selectors_travel_not_credentials_or_source_allocation():
     env = {'STAGE1_EVAL_CONFIG':'/src/custom.yaml','HF_TOKEN':'secret','WANDB_API_KEY':'secret',
            'SLURM_JOB_ID':'74311','CUDA_VISIBLE_DEVICES':'4','SBD_SLURM_SUBMIT_MODE':'srun_existing',
@@ -37,21 +49,6 @@ def test_abc_dp_uses_native_training_resolver_without_build_stage_flags():
     assert config == script.parent / 'dp_config.yaml'
     assert resolver == script.parent / 'src/train_dp_config.py'
     assert extra == []
-
-
-def test_term_retrofit_uses_its_own_config_and_both_dataset_inputs(tmp_path):
-    script = M.ROOT / 'lerobot/skillVLA/libero/configs/train_skillVLA/FT/Terminator/submit_train.sh'
-    config, resolver, extra = M.config_and_resolver(script, [], {})
-    assert config == script.parent / 'terminator_ft_config.yaml'
-    assert resolver == script.parent / 'src/config.py'
-    assert extra == []
-    data = tmp_path / 'dataset_filtered/skillvla'
-    pt, ft = data / 'pt/skillvla', data / 'ft/skillvla'
-    pt.mkdir(parents=True)
-    ft.mkdir(parents=True)
-    paths = M.input_paths({'pt_dataset_path': str(pt), 'ft_dataset_path': str(ft),
-                           'pt_output_dir': str(tmp_path / 'outputs_filtered/pt')}, tmp_path)
-    assert set(paths) == {pt, ft}
 
 
 def test_droid_dp_uses_its_own_resolver_and_uppercase_stage():
@@ -96,6 +93,26 @@ def test_dp_eval_file_payload_stages_dataset_and_checkpoint(tmp_path, monkeypatc
         stdout='export DP_ABLATION_SETTINGS_FILE=' + str(payload) + '\n'))
     _, settings = M.resolve_settings(script, [], {}, tmp_path)
     assert set(M.input_paths(settings, tmp_path)) == {dataset, model}
+
+
+def test_libero_dp_stages_scene_map_and_pca_provenance(tmp_path):
+    dataset = tmp_path / 'dataset_filtered/libero_90_full_full'
+    dataset.mkdir(parents=True)
+    scene_map = dataset.parent / 'skillvla_dataset' / dataset.name / 'eval_init_states.npz'
+    scene_map.parent.mkdir(parents=True)
+    scene_map.write_bytes(b'scene map')
+    pca = dataset.parent / 'FSQ_dataset/libero_90_full_full/FSQ_inputs/run/skillset/action_probe_pca.npz'
+    pca.parent.mkdir(parents=True)
+    pca.write_bytes(b'basis')
+    provenance = pca.with_name('skillset_manifest.json')
+    provenance.write_text('{}')
+    payload = dict(analysis_domain='libero', task_id_space='suite', source_manifest={
+        'dataset_dir': str(dataset), 'pca_reference': {'path': str(pca)}})
+    assert set(M.input_paths({'dp_ablation_settings_json': payload}, tmp_path)) == {
+        dataset, scene_map, pca, provenance}
+    scene_map.unlink()
+    with pytest.raises(FileNotFoundError, match='Scene-exact'):
+        M.input_paths({'dp_ablation_settings_json': payload}, tmp_path)
 
 
 def test_droid_preparation_uses_cpu_resolver_with_explicit_source_and_workers():
@@ -204,6 +221,28 @@ def test_droid_builtin_group_is_in_code_snapshot(tmp_path, monkeypatch):
     assert (tmp_path / group).read_bytes() == (M.ROOT / group).read_bytes()
 
 
+def test_fsq_evaluation_assets_travel_with_relocated_sources():
+    files = M.code_files(M.ROOT)
+    shared = Path('lerobot/skillVLA/libero/configs/train_skills/FSQ/eval')
+    assert {shared / name for name in ['submit_eval.sh', 'eval_config.yaml',
+        'src/run_eval.sbatch', 'src/skill_video_grid.js', 'src/skill_video_grid.css']} <= files
+    assert Path('lerobot/skillVLA/droid/configs/train_skills/FSQ/eval/src/comparison_report.html') in files
+    assert Path('lerobot/skillVLA/droid/configs/train_skills/FSQ/eval/src/latent_distribution.js') in files
+    assert Path('lerobot/skillVLA/abc/configs/train_skills/DP/eval/src/together_template.html') in files
+    assert not any('outputs' in path.parts for path in files)
+
+
+def test_fsq_training_transfers_selected_skillset_instead_of_existing_parent(tmp_path):
+    inputs = tmp_path / 'dataset_filtered/FSQ_dataset/libero_90_full_full/FSQ_inputs'
+    selected = inputs / 'seg_power1/skillset'
+    selected.mkdir(parents=True)
+    raw = tmp_path / 'dataset_filtered/libero_90_full_full'
+    raw.mkdir(parents=True)
+    settings = dict(fsq_output_dir=str(tmp_path / 'outputs_filtered/FSQ/power1'),
+                    fsq_inputs_dir=str(inputs), skillset_dir=str(selected), raw_dataset_dir=str(raw))
+    assert set(M.input_paths(settings, tmp_path)) == {selected, raw}
+
+
 def test_droid_dp_transfers_converted_corpus_not_external_raw_or_derived_view(tmp_path):
     configs = M.ROOT / 'lerobot/skillVLA/droid/configs'
     trainer = runpy.run_path(str(configs / 'train_skills/src/train_skills_config.py'))
@@ -271,6 +310,27 @@ def test_yonsei_resources_replace_local_gpu_and_scheduler_without_changing_model
     assert out['project_root']=='/remote/frozen' and out['server']=='yonsei'
     assert out['checkpoint']=='005000' and out['oracle']==source['oracle']
     assert out['training']=={'gradient_checkpointing':True,'checkpoint_archive':''}
+
+
+@pytest.mark.parametrize('archive', ['scratch', 'scratch2'])
+def test_yonsei_disables_archive_retention_together_with_self_archiving(archive):
+    source = {'training': {'checkpoint_archive': archive, 'keep_checkpoints': 1,
+                           'gradient_checkpointing': True,
+                           'schedule': {'steps': 20000, 'save_steps': [1000, 5000, 20000]}}}
+    result = M.portable(source, Path('/src'), '/remote/frozen', {})
+    assert result['training']['checkpoint_archive'] == ''
+    assert result['training']['keep_checkpoints'] == -1
+    assert result['training']['gradient_checkpointing'] is True
+    assert result['training']['schedule'] == source['training']['schedule']
+    assert source['training']['keep_checkpoints'] == 1
+    # A second freeze must retain the safe, already-portable pair.
+    assert M.portable(result, Path('/src'), '/remote/frozen', {}) == result
+
+
+def test_yonsei_preserves_independent_local_checkpoint_retention():
+    source = {'training': {'checkpoint_archive': '', 'keep_checkpoints': 1},
+              'other': {'keep_checkpoints': 2}}
+    assert M.portable(source, Path('/src'), '/remote/frozen', {}) == source
 
 
 def test_explicit_yonsei_gpu_type_is_preserved_for_large_models():
@@ -356,6 +416,38 @@ def test_partial_dataset_transfer_preserves_existing_files(monkeypatch, tmp_path
     M.transfer('host', tmp_path, '/remote/dataset', directory=True, missing_only=True)
     assert '--ignore-existing' in calls[0]
     assert not any(arg.startswith('--delete') for arg in calls[0])
+
+
+@pytest.mark.parametrize('family', ['groot', 'molmoact2'])
+def test_ignored_native_baseline_package_can_import_from_frozen_snapshot(tmp_path, family):
+    root, packet = tmp_path / 'repo', tmp_path / 'packet'
+    root.mkdir()
+    subprocess.run(['git', 'init', '-q', str(root)], check=True)
+    (root / '.gitignore').write_text('third_party/\n')
+    source = root / 'third_party' / ('lerobot_' + family)
+    package = source / 'src/lerobot'
+    policy = package / 'policies' / family
+    policy.mkdir(parents=True)
+    (package / '__init__.py').write_text('from .__version__ import __version__\n')
+    (package / '__version__.py').write_text('__version__ = "native-fixture"\n')
+    (policy / ('modeling_' + family + '.py')).write_text('NATIVE_POLICY = True\n')
+    cache = package / '__pycache__'
+    cache.mkdir()
+    (cache / 'stale.py').write_text('raise RuntimeError("cached source leaked")\n')
+    (package / 'model.safetensors').write_bytes(b'not runtime source')
+    assert not any('third_party' in path.parts for path in M.code_files(root))
+
+    M.freeze(root, '/remote/frozen', {}, packet, None, set(),
+             settings={'baseline': family, 'model_source': str(source)})
+
+    frozen = packet / source.relative_to(root) / 'src'
+    code = ('import sys; sys.path.insert(0, sys.argv[1]); import lerobot; '
+            f'from lerobot.policies.{family}.modeling_{family} import NATIVE_POLICY; '
+            'assert lerobot.__file__ and lerobot.__version__ == "native-fixture"; '
+            'assert NATIVE_POLICY')
+    subprocess.run([sys.executable, '-I', '-S', '-c', code, str(frozen)], check=True)
+    assert not (frozen / 'lerobot/__pycache__/stale.py').exists()
+    assert not (frozen / 'lerobot/model.safetensors').exists()
 
 
 def test_all_skillvla_shells_dispatch_early_and_parse():
@@ -497,6 +589,7 @@ def test_remote_start_links_eval_results_to_normal_workspace(tmp_path):
     'abc/configs/train_pi05/PT/eval/submit_eval.sh',
     'abc/configs/train_skills/DP/submit_train_dp.sh',
     'abc/configs/train_skills/FSQ/eval/submit_eval.sh',
+    'libero/configs/train_skills/FSQ/eval/submit_eval.sh',
     'abc/configs/train_skillVLA/PT/Predictor/submit_train.sh',
     'libero/configs/train_skillVLA/FT/VSA/submit_train.sh',
     'libero/configs/train_skillVLA/PT/src/auxiliary/submit_auxiliary.sh',

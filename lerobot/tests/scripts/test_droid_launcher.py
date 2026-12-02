@@ -66,6 +66,7 @@ def test_worker_budget_includes_encoder_threads(tmp_path):
 def test_cpu_dispatch_freezes_config_and_uses_original_worker(tmp_path, monkeypatch):
     monkeypatch.setattr(launcher, 'ROOT', tmp_path)
     cfg = config(tmp_path)
+    original_workers = cfg['workers']
     args = launcher.arguments(['--75000', '--64'])
     allocation = {'NumCPUs': '64', 'NodeList': 'node200', 'SubmitTime': 'identity'}
     calls = []
@@ -84,7 +85,7 @@ def test_cpu_dispatch_freezes_config_and_uses_original_worker(tmp_path, monkeypa
     assert frozen['workers'] == 64
     assert frozen['action_mode'] == cfg['action_mode']
     assert snapshot.stat().st_mode & 0o077 == 0
-    assert cfg['workers'] == 4  # live settings were not rewritten
+    assert cfg['workers'] == original_workers  # live settings were not rewritten
 
 
 def test_dry_run_validates_but_does_not_submit_or_create_capsule(tmp_path, monkeypatch):

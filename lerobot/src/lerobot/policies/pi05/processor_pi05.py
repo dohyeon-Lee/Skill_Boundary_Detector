@@ -53,6 +53,17 @@ class Pi05PrepareStateTokenizerProcessorStep(ProcessorStep):
 
     max_state_dim: int = 32
     task_key: str = "task"
+    language_prompt: str | None = None
+
+    def __post_init__(self):
+        if self.language_prompt is not None and (
+            not isinstance(self.language_prompt, str) or not self.language_prompt.strip()
+        ):
+            raise ValueError('language_prompt must be a nonempty string or null.')
+
+    def get_config(self):
+        return dict(max_state_dim=self.max_state_dim, task_key=self.task_key,
+                    language_prompt=self.language_prompt)
 
     def __call__(self, transition: EnvTransition) -> EnvTransition:
         transition = transition.copy()
@@ -60,7 +71,8 @@ class Pi05PrepareStateTokenizerProcessorStep(ProcessorStep):
         state = transition.get(TransitionKey.OBSERVATION, {}).get(OBS_STATE)
         if state is None:
             raise ValueError("State is required for PI05")
-        tasks = transition.get(TransitionKey.COMPLEMENTARY_DATA, {}).get(self.task_key)
+        tasks = ([self.language_prompt] * state.shape[0] if self.language_prompt is not None else
+                 transition.get(TransitionKey.COMPLEMENTARY_DATA, {}).get(self.task_key))
         if tasks is None:
             raise ValueError("No task found in complementary data")
 
@@ -79,6 +91,7 @@ class Pi05PrepareStateTokenizerProcessorStep(ProcessorStep):
             full_prompt = f"Task: {cleaned_text}, State: {state_str};\nAction: "
             full_prompts.append(full_prompt)
 
+        transition[TransitionKey.COMPLEMENTARY_DATA] = dict(transition.get(TransitionKey.COMPLEMENTARY_DATA, {}))
         transition[TransitionKey.COMPLEMENTARY_DATA][self.task_key] = full_prompts
         # Normalize state to [-1, 1] range if needed (assuming it's already normalized by normalizer processor step!!)
         # Discretize into 256 bins (see openpi `PaligemmaTokenizer.tokenize()`)
@@ -136,7 +149,8 @@ def make_pi05_pre_post_processors(
             norm_map=config.normalization_mapping,
             stats=dataset_stats,
         ),
-        Pi05PrepareStateTokenizerProcessorStep(max_state_dim=config.max_state_dim),
+        Pi05PrepareStateTokenizerProcessorStep(max_state_dim=config.max_state_dim,
+                                              language_prompt=config.language_prompt),
         TokenizerProcessorStep(
             tokenizer_name=config.tokenizer_path or "google/paligemma-3b-pt-224",
             max_length=config.tokenizer_max_length,

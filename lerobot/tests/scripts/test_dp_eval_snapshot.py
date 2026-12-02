@@ -12,6 +12,32 @@ import pytest
 ROOT = Path(__file__).resolve().parents[3]
 
 
+def test_power_comparison_reuses_gpu_recipe_but_separates_thresholds(tmp_path):
+    path = ROOT / "lerobot/skillVLA/abc/configs/train_skills/DP/eval/src/defaults.py"
+    spec = importlib.util.spec_from_file_location("power_dp_defaults", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    model = tmp_path / "model"
+    model.mkdir()
+    (model / "config.json").write_text(json.dumps({
+        "n_obs_steps": 20, "horizon": 24, "history_encoder": "transformer",
+        "down_dims": [128, 256, 512], "action_sequence_mode": "future_only",
+    }))
+    raw = dict(project_root=str(tmp_path), policy_checkpoint="model", initial_mask=False,
+               output_name="powers", score_power=2, gaussian_center="current_gt")
+    single, _ = module.resolve_config(raw, domain="libero")
+    paired, info = module.resolve_config(dict(raw, compare_score_powers=[2, 1]), domain="libero")
+    for key in ("probe_variants", "cluster_variants", "output_name"):
+        assert single[key] == paired[key]
+    assert [b["score_power"] for b in paired["boundary_variants"]] == [2, 1]
+    assert len({e["boundary"] for e in paired["experiments"]}) == 2
+    assert [e["name"] for e in paired["experiments"]] == ["power2", "power1"]
+    assert "powers2vs1" in info["output_suffix"]
+    for invalid in ([2, 2], [], [1], [True, 2], [1, float("nan")], "2,1"):
+        with pytest.raises(ValueError, match="compare_score_powers"):
+            module.resolve_config(dict(raw, compare_score_powers=invalid), domain="libero")
+
+
 @pytest.mark.parametrize("domain", ["abc", "libero"])
 def test_initial_mask_changes_boundary_and_report_only(tmp_path, domain):
     path = ROOT / "lerobot/skillVLA/abc/configs/train_skills/DP/eval/src/defaults.py"

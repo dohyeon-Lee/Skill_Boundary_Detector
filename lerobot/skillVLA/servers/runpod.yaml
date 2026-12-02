@@ -42,7 +42,10 @@ scheduler: local
 # One container disk, no separate persistent/network volume.
 template_id: bdp37qb1ma
 gpu_type: NVIDIA B200
-gpu_count: 1
+gpu_count: 2
+# SkillVLA PT/FT keeps the source YAML's global batch and effective LR:
+# gpu_count=2 turns batch 16 x 1 into batch 8 x 2, with unchanged effective LR.
+# The private submission snapshot owns this adjustment; the source YAML stays intact.
 disk_gb: 200
 
 # --- Slurm keys: no Slurm here; kept so resolvers that read them still load ---

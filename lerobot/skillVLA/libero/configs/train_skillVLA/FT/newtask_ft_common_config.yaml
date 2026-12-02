@@ -15,28 +15,39 @@ groot_training:
     grad_clip_norm: 1.0
   schedule: {lr_mode: warmup_constant, warmup_steps: 500}
 run:
-  # Optional suffix shared by FT VSA/Predictor.
+  # FT VSA/Predictor 공통 suffix. run_parallel.sh에서는 original pi05에도 적용.
   common_suffix: ""
 
 dataset:
   skillvla_root: skillvla
-  source: libero_10_full_3
-  # build의 skillvla_data_mode에 맞춰 ft / ft_own을 선택. PCA: pt -> _pcapt.
+  source: libero_10_full_full
+  # prepare_selected=true이면 아래 mean_source/PCA 선택으로 ft/ft_own/_pcapt 자동 변경.
+  # false이면 기존 빌드의 정확한 run 이름을 지정.
   run: FSQ333_contrastive_2000_ft_grounded
   # run: FSQ333_contrastive_2000_ft_own_grounded_pcapt
   relabeled: ""
 
-  # 전체 데이터로 빌드한 뒤 FT에 사용할 에피소드만 선택. VSA·Predictor 공통.
+  # run_parallel.sh: 선택 ep 추출 → 아래 PCA/평균 기준으로 SBD/FSQ 빌드 → enabled 모델 FT.
+  # false이면 기존처럼 이미 빌드된 source/run에서 학습할 ep만 선택.
+  prepare_selected: true
+  pca_source: ft   # pt | ft: PT 빌드 PCA 재사용 / 선택한 FT ep들로 PCA 계산
+  mean_source: pt  # pt | ft: PT SBD 평균 기준 재사용 / 선택한 FT ep 전체의 평균 계산
   episode_selection: per_task
-  n_episodes: 3  # task별 첫 3개씩, 총 30개. episode_ids 지정 시 무시.
+  n_episodes: 1  # task별 첫 1개씩, 총 10개. episode_ids 지정 시 무시.
   episode_ids: []
+  combination_seed: 42  # 1번은 task별 첫 ep 고정. 2번부터 같은 source + seed면 같은 랜덤 조합.
+  n_combinations: 40    # 기준 조합 1개를 포함한 총 조합 수 (현재 기준 1 + 랜덤 39)
+  combination_id: [11]   # 1, 6, 16, 22, 11 # []: 수동 ep 선택. [3]: HTML의 조합 3으로 학습 (ID 하나 선택)
   # 명시적으로 고를 때: 각 task 안에서 episode ID 순으로 세는 0-based 순번.
   # 바깥 목록은 task_index 오름차순(현재 0~9), 안쪽 []는 해당 task 제외.
-  # 예: task마다 3개씩 선택. 지정하려면 위 episode_ids: []를 아래로 교체.
-  # episode_ids: [[5, 1, 6], [3, 4, 6], [0, 1, 2], [0, 1, 2], [0, 1, 2],
-  #               [0, 1, 2], [0, 1, 2], [0, 1, 2], [0, 1, 2], [1, 2, 4]]
+  # task별 두 번째 ep: [[1], [1], [1], [1], [1], [1], [1], [1], [1], [1]]
+  # prepare_selected=true는 현재 선택한 task마다 정확히 1ep씩 지원.
+  # 예: task마다 서로 다른 ep 하나씩. 위 episode_ids: []를 아래로 교체.
+  # episode_ids: [[0], [1], [2], [0], [1], [2], [0], [1], [2], [0]]
 
-# visualize_sbd.sh 전용. 학습 데이터 선택은 위 dataset 설정을 그대로 따름.
+# visualize_sbd.sh 기본: 기준 1번 + 나머지 랜덤, 각 조합별 PCA/평균·라벨 계산.
+# --target: 실제 학습 선택. --all-episodes: source 전체. --compare-builds: 아래 비교 목록.
+# 빌드가 없으면 자동 준비. --yonsei 또는 --JOB_ID로 빌드 GPU 선택 가능.
 sbd_preview:
   builds:
     - {label: "full_1 · ft · FT PCA", source: libero_10_full_1, run: FSQ333_contrastive_2000_ft_grounded}
@@ -47,8 +58,28 @@ sbd_preview:
 # Transition randomization은 각 모델의 warm-start PT 체크포인트에서 상속.
 
 warm_start:
-  vsa_checkpoint: {run: bs16_libero_90_full_full_FSQ333_contrastive_2000_pt_grounded_UV_Bspline_denoising_dualbottleneck_pi05vlm_9_9_noproprio_termbn_detach_vlmtermGT_k10_s1_pw2_w1_vlast9_base, checkpoint: "100000"}
-  # Scalar = one Predictor FT; list = independent simultaneous FT on ONE GPU.
-  # VSA ignores this Predictor selection.
+  # run_parallel.sh의 original pi05 PT 출발점. 출력은 글로벌 outputs_root/pi05_FT.
+  # PT만 다른 outputs_root에 있을 때 이 selector 안에 outputs_root를 추가.
+  pi05_checkpoint: {run: bs16_libero_90_full_full_base, checkpoint: "100000"}
+  vsa_checkpoint: {run: bs16_libero_90_full_full_FSQ333_contrastive_2000_pt_grounded_UV_Bspline_denoising_dualbottleneck_pi05vlm_9_9_noproprio_termbn_detach_vlmtermGT_k10_s1_pw2_w1_termstartproprio_vlast9, checkpoint: "100000"}
   predictor_checkpoint: {run: bs16_FSQ333_contrastive_2000_pt_grounded_libero_90_full_full_predictor_uv_fullvlm_mode2_uvclip, checkpoint: "100000"}
 fsq: {verify_source: true}
+
+# 선택 ep의 PCA·SBD·FSQ를 빌드할 랩서버 GPU. FT의 원격 제출 대상과 독립적.
+# 기존 Slurm GPU 할당 번호(예: 75793), 또는 slurm(새 할당).
+# PCA/평균 기준은 위 dataset.pca_source/mean_source를 따름.
+selected_data_build: {target: 75750}
+
+# ./run_parallel.sh --plan: 데이터/체크포인트 검증만. ./run_parallel.sh: enabled 학습만 제출.
+# enabled: false이면 해당 모델의 준비·PT 체크포인트 검사·학습 제출 모두 제외. 생략하면 true.
+# target: 기존 Slurm GPU 할당 번호(예: 75610), yonsei, runpod, slurm(새 할당).
+# 각 학습의 schedule/batch는 기존 component YAML을 따름.
+# gradient_checkpointing: true/false. 생략하면 component YAML 값 유지.
+# 부분별 지정도 가능: pi05 {llm: true, vision: false, expert: false}
+# VSA {vlm: true, vision: false, action_expert: false, skill_planner: false}, Predictor {llm: true, vision: false}.
+# 선택 사항: 각 항목에 slurm: {gres: "gpu:1", cpus: 8, memory: 96G} 추가 가능.
+# 개별 submit_train.sh는 이 블록을 사용하지 않음.
+parallel_training:
+  pi05: {enabled: true, target: yonsei, gradient_checkpointing: true}
+  vsa: {enabled: true, target: yonsei, gradient_checkpointing: true}
+  predictor: {enabled: true, target: yonsei, gradient_checkpointing: true}

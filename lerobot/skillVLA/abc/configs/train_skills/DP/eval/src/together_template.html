@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="abc-sbd-together-report" content="1">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>SBD 결과 비교</title>
+  <style>
+    :root { color-scheme:light dark; --bg:light-dark(#eef2f7,#090d18); --fg:light-dark(#172033,#e5e7eb); --surface:light-dark(#fff,#111827); --muted:light-dark(#64748b,#94a3b8); --border:light-dark(#d7deea,#293449); --primary:light-dark(#1d4ed8,#60a5fa); --on:light-dark(#fff,#08111f); }
+    * { box-sizing:border-box; }
+    html,body { width:100%; height:100%; margin:0; }
+    body { display:grid; grid-template-rows:auto minmax(0,1fr); overflow:hidden; background:var(--bg); color:var(--fg); font-family:Inter,system-ui,sans-serif; }
+    header { min-height:116px; display:grid; grid-template-columns:minmax(300px,1fr) minmax(480px,2fr); gap:14px; padding:10px 14px; background:var(--surface); border-bottom:1px solid var(--border); }
+    h1 { margin:0; font-size:17px; }
+    .subtitle { margin-top:5px; color:var(--muted); font-size:11px; line-height:1.45; }
+    .controls { display:flex; flex-direction:column; justify-content:center; align-items:flex-end; gap:7px; }
+    .row { display:flex; gap:5px; flex-wrap:wrap; justify-content:flex-end; align-items:center; }
+    button,label { min-height:31px; border:1px solid var(--border); border-radius:7px; background:var(--surface); color:var(--fg); padding:5px 8px; font:inherit; font-size:11px; cursor:pointer; white-space:nowrap; }
+    button:hover,label:hover { border-color:var(--primary); }
+    button[aria-pressed="true"],label:has(input:checked) { background:var(--primary); color:var(--on); border-color:var(--primary); }
+    label { display:inline-flex; align-items:center; gap:5px; }
+    label input { margin:0; accent-color:var(--primary); }
+    main { min-width:0; min-height:0; display:grid; grid-auto-flow:column; grid-auto-columns:calc((100% - (var(--panel-count,1) - 1)*1px)/var(--panel-count,1)); gap:1px; overflow-x:auto; overflow-y:hidden; background:var(--border); }
+    section { min-width:0; min-height:0; display:grid; grid-template-rows:50px minmax(0,1fr); background:var(--surface); }
+    .panel { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:0 10px; border-bottom:1px solid var(--border); font-size:11px; font-weight:700; }
+    .panel span:last-child { color:var(--muted); font-weight:400; text-align:right; }
+    .panel span { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+    iframe { display:block; width:100%; height:100%; border:0; background:var(--surface); }
+    .empty { margin:auto; color:var(--muted); font-size:14px; }
+    @media(max-width:1100px) { header{grid-template-columns:minmax(0,1fr);height:auto}.controls{align-items:flex-start}.row{justify-content:flex-start} }
+  </style>
+</head>
+<body data-server-no-reload>
+  <header>
+    <div>
+      <h1>SBD 결과 비교</h1>
+      <div class="subtitle">__SUMMARY__<br>같은 에피소드의 영상과 그래프를 나란히 비교합니다.</div>
+    </div>
+    <div class="controls">
+      <div class="row" id="checks"></div>
+      <div class="row">
+        <button data-preset="all">전체 보기</button>
+        <button id="scroll-sync" aria-pressed="true">스크롤 연동 ON</button>
+        <button id="video-sync" aria-pressed="true">영상 연동 ON</button>
+      </div>
+    </div>
+  </header>
+  <main id="comparison"></main>
+  <script>
+    const RESULTS=__RESULTS__;
+    const COMMON=new Set(__COMMON__);
+    const main=document.getElementById('comparison'),checks=document.getElementById('checks');
+    const scrollButton=document.getElementById('scroll-sync'),videoButton=document.getElementById('video-sync');
+    let selected=new Set(RESULTS.map(x=>x.id)),scrollSync=true,videoSync=true,leader=null,generation=0;
+    const mirroredPageScroll=new WeakMap(),mirroredPlay=new WeakSet(),mirroredPause=new WeakSet(),mirroredSeek=new WeakMap(),mirroredRate=new WeakSet();
+    const mirroredGraphScroll=new WeakMap();
+    let pendingPageScroll=null,pageScrollSource=null;
+
+    for(const result of RESULTS){
+      const label=document.createElement('label');
+      label.innerHTML=`<input type="checkbox" value="${result.id}" checked><span>${result.short}</span>`;
+      label.querySelector('input').addEventListener('change',event=>{event.target.checked?selected.add(result.id):selected.delete(result.id);render();});
+      checks.append(label);
+    }
+    function frameEntries(){return [...main.querySelectorAll('iframe')].map((frame,index)=>({frame,index}));}
+    function videoAt(frame,key){return [...(frame.contentDocument?.querySelectorAll('video.episode-video')||[])].find(video=>video.dataset.comparisonKey===key)||null;}
+    function videoIndex(video){return video.dataset.comparisonKey;}
+    function videoGroup(video){const index=videoIndex(video);return !index?[]:frameEntries().map(({frame})=>videoAt(frame,index)).filter(Boolean);}
+    function pageCards(win){
+      return [...win.document.querySelectorAll('.card[data-comparison-key]')]
+        .filter(card=>!card.hidden)
+        .map(card=>({key:card.dataset.comparisonKey,top:card.getBoundingClientRect().top+win.scrollY}));
+    }
+    function pageScrollAnchor(win){
+      const cards=pageCards(win);if(!cards.length)return null;
+      const y=win.scrollY;
+      if(y<cards[0].top)return {key:cards[0].key,leading:true,fraction:y/Math.max(1,cards[0].top)};
+      let index=0;while(index+1<cards.length&&cards[index+1].top<=y)index++;
+      const end=cards[index+1]?.top||win.document.scrollingElement.scrollHeight;
+      return {key:cards[index].key,leading:false,fraction:Math.max(0,Math.min(1,(y-cards[index].top)/Math.max(1,end-cards[index].top)))};
+    }
+    function pageScrollTop(win,anchor){
+      const cards=pageCards(win),index=cards.findIndex(card=>card.key===anchor.key);
+      if(index<0)return null;
+      if(anchor.leading)return anchor.fraction*cards[index].top;
+      const end=cards[index+1]?.top||win.document.scrollingElement.scrollHeight;
+      return cards[index].top+anchor.fraction*Math.max(1,end-cards[index].top);
+    }
+    function syncPageScroll(win){
+      if(!scrollSync)return;
+      const mirrored=mirroredPageScroll.get(win);
+      if(mirrored&&Math.abs(win.scrollY-mirrored.y)<1&&Math.abs(win.scrollX-mirrored.x)<1)return;
+      mirroredPageScroll.delete(win);pageScrollSource=win;
+      if(pendingPageScroll!==null)return;
+      pendingPageScroll=requestAnimationFrame(()=>{
+        pendingPageScroll=null;if(!scrollSync)return;
+        const source=pageScrollSource,anchor=pageScrollAnchor(source);if(!anchor)return;
+        for(const {frame} of frameEntries()){
+          const target=frame.contentWindow;if(!target||target===source)continue;
+          const top=pageScrollTop(target,anchor);if(top===null)continue;
+          if(Math.abs(target.scrollY-top)<1&&Math.abs(target.scrollX-source.scrollX)<1)continue;
+          mirroredPageScroll.set(target,{x:source.scrollX,y:top});target.scrollTo(source.scrollX,top);
+          // Keep the actual clamped position until a different (user) scroll.
+          mirroredPageScroll.set(target,{x:target.scrollX,y:target.scrollY});
+        }
+      });
+    }
+    function syncGraphScroll(scroller){
+      if(!scrollSync)return;
+      const mirrored=mirroredGraphScroll.get(scroller);
+      if(mirrored!==undefined&&Math.abs(scroller.scrollLeft-mirrored)<1)return;
+      mirroredGraphScroll.delete(scroller);
+      const source=scroller.closest('.card')?.querySelector('video.episode-video');
+      const range=scroller.scrollWidth-scroller.clientWidth;
+      if(!source||range<=0)return;
+      const ratio=Math.max(0,Math.min(1,scroller.scrollLeft/range));
+      for(const video of videoGroup(source)){
+        const target=video.closest('.card')?.querySelector('.timeline-scroll');
+        if(!target||target===scroller)continue;
+        const left=ratio*Math.max(0,target.scrollWidth-target.clientWidth);
+        if(Math.abs(target.scrollLeft-left)<1)continue;
+        mirroredGraphScroll.set(target,left);target.scrollLeft=left;
+        // Store the browser's clamped/rounded position until a different scroll occurs.
+        mirroredGraphScroll.set(target,target.scrollLeft);
+      }
+    }
+    function load(video){
+      video.muted=true; video.closest('.episode-player')?.classList.add('loaded');
+      if(video.readyState>=1)return Promise.resolve();
+      return new Promise((resolve,reject)=>{video.addEventListener('loadedmetadata',resolve,{once:true});video.addEventListener('error',reject,{once:true});if(!video.src)video.src=video.dataset.src;video.load();});
+    }
+    function setTime(video,time){if(video.readyState>=1&&Number.isFinite(time)&&Math.abs(video.currentTime-time)>.06){mirroredSeek.set(video,time);video.currentTime=time;
+      const win=video.ownerDocument?.defaultView,player=video.closest('.episode-player');
+      if(win?.updateEpisodePlayer&&player)win.updateEpisodePlayer(player,true);}}
+    function setRate(video,rate){if(Number.isFinite(rate)&&Math.abs(video.playbackRate-rate)>1e-6){mirroredRate.add(video);video.playbackRate=rate;}}
+    function play(video){if(video.paused){mirroredPlay.add(video);video.play().catch(()=>mirroredPlay.delete(video));}}
+    async function start(source){
+      if(!videoSync)return;
+      const token=++generation,time=source.currentTime,rate=source.playbackRate,group=videoGroup(source); leader=source;
+      for(const video of group)if(video!==source&&!video.paused){mirroredPause.add(video);video.pause();}
+      await Promise.allSettled(group.map(load));
+      if(!videoSync||token!==generation||leader!==source)return;
+      for(const video of group){setRate(video,rate);setTime(video,time);play(video);}
+    }
+    function pause(source){
+      if(!videoSync||source!==leader)return;
+      ++generation; for(const video of videoGroup(source))if(!video.paused){mirroredPause.add(video);video.pause();} leader=null;
+    }
+    function attach(frame){
+      try{
+        const win=frame.contentWindow,doc=frame.contentDocument;
+        const result=RESULTS.find(result=>result.id===frame.dataset.resultId);
+        if(doc&&result){[...doc.querySelectorAll('video.episode-video')].forEach((video,index)=>{
+          const key=result.episodeKeys[index];video.dataset.comparisonKey=key;
+          const card=video.closest('.card');if(card){card.dataset.comparisonKey=key;if(!COMMON.has(key))card.hidden=true;}
+        });}
+        if(win&&!win.__comparisonScrollSync){win.__comparisonScrollSync=true;win.addEventListener('scroll',()=>syncPageScroll(win),{passive:true});}
+        if(doc&&!doc.__comparisonGraphScrollSync){doc.__comparisonGraphScrollSync=true;
+          for(const scroller of doc.querySelectorAll('.timeline-scroll')){
+            scroller.addEventListener('scroll',()=>syncGraphScroll(scroller),{passive:true});
+          }
+        }
+        if(doc&&!doc.__comparisonVideoSync){doc.__comparisonVideoSync=true;
+          doc.addEventListener('pointerdown',event=>{
+            const video=event.target.closest?.('.episode-player')?.querySelector('.episode-video');
+            if(video&&videoSync){mirroredSeek.delete(video);if(leader&&!leader.paused)leader=video;}
+          },true);
+          for(const video of doc.querySelectorAll('video.episode-video')){
+          video.addEventListener('play',()=>{if(!mirroredPlay.delete(video))start(video);});
+          video.addEventListener('pause',()=>{if(!mirroredPause.delete(video))pause(video);});
+          // Mirrored seeks are asynchronous; consume their events rather than echoing them back.
+          video.addEventListener('seeking',()=>{
+            if(!videoSync||mirroredSeek.has(video))return;
+            if(leader&&!leader.paused)leader=video;
+          });
+          video.addEventListener('seeked',()=>{
+            const target=mirroredSeek.get(video);mirroredSeek.delete(video);
+            if(!videoSync||(target!==undefined&&Math.abs(video.currentTime-target)<.08))return;
+            if(leader&&!leader.paused)leader=video;
+            for(const other of videoGroup(video))if(other!==video)setTime(other,video.currentTime);
+          });
+          video.addEventListener('ratechange',()=>{if(mirroredRate.delete(video)||!videoSync)return;for(const other of videoGroup(video))if(other!==video)setRate(other,video.playbackRate);});
+        }}
+      }catch(error){console.warn('comparison sync unavailable',error);}
+    }
+    function render(){
+      if(pendingPageScroll!==null){cancelAnimationFrame(pendingPageScroll);pendingPageScroll=null;}pageScrollSource=null;
+      leader=null;generation++;main.replaceChildren();
+      const visible=RESULTS.filter(x=>selected.has(x.id));
+      document.body.style.setProperty('--panel-count',Math.max(1,Math.min(3,visible.length)));
+      if(!visible.length){const empty=document.createElement('div');empty.className='empty';empty.textContent='표시할 결과를 하나 이상 선택하세요.';main.append(empty);return;}
+      for(const result of visible){const section=document.createElement('section');section.innerHTML=`<div class="panel"><span>${result.title}</span><span>${result.meta}</span></div><iframe title="${result.title}" src="${result.src}"></iframe>`;const frame=section.querySelector('iframe');frame.dataset.resultId=result.id;frame.addEventListener('load',()=>attach(frame));main.append(section);}
+    }
+    function choose(ids){selected=new Set(ids);for(const input of checks.querySelectorAll('input'))input.checked=selected.has(input.value);render();}
+    for(const button of document.querySelectorAll('[data-preset]'))button.onclick=()=>{
+      const preset=button.dataset.preset;
+      if(preset==='all')choose(RESULTS.map(x=>x.id));
+      else if(preset==='base')choose(RESULTS.filter(x=>x.group==='base').map(x=>x.id));
+      else choose(RESULTS.filter(x=>x.group===preset).map(x=>x.id));
+    };
+    scrollButton.onclick=()=>{scrollSync=!scrollSync;scrollButton.textContent=`스크롤 연동 ${scrollSync?'ON':'OFF'}`;scrollButton.setAttribute('aria-pressed',String(scrollSync));};
+    videoButton.onclick=()=>{if(videoSync&&leader)pause(leader);videoSync=!videoSync;videoButton.textContent=`영상 연동 ${videoSync?'ON':'OFF'}`;videoButton.setAttribute('aria-pressed',String(videoSync));};
+    setInterval(()=>{if(!videoSync||!leader||leader.paused||leader.seeking)return;for(const video of videoGroup(leader)){if(video===leader||video.readyState<1||video.seeking)continue;setRate(video,leader.playbackRate);if(Math.abs(video.currentTime-leader.currentTime)>.12)setTime(video,leader.currentTime);play(video);}},100);
+    render();
+  </script>
+</body>
+</html>

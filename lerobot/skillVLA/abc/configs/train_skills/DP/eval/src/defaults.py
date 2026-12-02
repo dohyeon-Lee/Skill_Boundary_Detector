@@ -234,13 +234,22 @@ def resolve_config(raw, *, domain="abc"):
         probe_name += "_reverse10_x0step7_final10_v1"
     cluster_name = f"k{k}_unanchored"
     boundary_name = f"{domain}_mean_r{replan}_nms{nms}"
+    # std selects every action axis regardless of manifest exclusions. Keep
+    # DROID's public selector consistent for both input and scoring PCA.
+    pca_mode = "std"
+    if domain == "droid":
+        include_gripper = cfg.get("pca_include_gripper", True)
+        if type(include_gripper) is not bool:
+            raise ValueError("pca_include_gripper must be a YAML true/false boolean")
+        if not include_gripper:
+            pca_mode = "std_without_gripper"
     cfg["probe_variants"] = [{
-        "name": probe_name, "mode": "std", "probe_generation": "scheduler_gaussian",
+        "name": probe_name, "mode": pca_mode, "probe_generation": "scheduler_gaussian",
         "gaussian_center": center, "gaussian_sampling": "iid", "gaussian_include_mean": False,
         "gaussian_seed": int(cfg["seed"]), "count": 96, "eval_at_step": 7, "denoise_steps": 1,
         "denoise_output": "pred_original_sample", "replan_interval": replan,
         "pca_variance": cfg["pca_variance"], "pca_stride": cfg["pca_stride"], "pca_temporal_length": length,
-        "descriptor_mode": "std", "descriptor_pca_representation": "mean",
+        "descriptor_mode": pca_mode, "descriptor_pca_representation": "mean",
         "descriptor_pca_variance": cfg["pca_variance"], "descriptor_pca_stride": cfg["pca_stride"],
         "descriptor_pca_temporal_length": length, "descriptor_temporal_length": length,
         "descriptor_temporal_bins": 1, "descriptor_include_endpoint": False,
@@ -264,4 +273,29 @@ def resolve_config(raw, *, domain="abc"):
         "name": f"{horizon_tag}_{center}_unanchored", "probe": probe_name, "cluster": cluster_name,
         "metric": "cosine" if domain == "abc" else "covariance_gated_cosine", "boundary": boundary_name,
     }]
+    # CPU-only ablation: one immutable episode selection, PCA, Gaussian probe
+    # draw and GMM fit. Each power calibrates its own mean on that selection.
+    if "compare_score_powers" in cfg:
+        requested_powers = cfg["compare_score_powers"]
+        if not isinstance(requested_powers, list) or len(requested_powers) < 2:
+            raise ValueError("compare_score_powers must be a list of at least two distinct positive powers")
+        powers = []
+        for value in requested_powers:
+            try:
+                number = float(value)
+            except (TypeError, ValueError, OverflowError):
+                raise ValueError("compare_score_powers must contain finite positive numbers") from None
+            if isinstance(value, bool) or not math.isfinite(number) or number <= 0 or number in powers:
+                raise ValueError("compare_score_powers must contain distinct finite positive numbers")
+            powers.append(number)
+        tags = [str(number).removesuffix(".0") for number in powers]
+        base_boundary, base_experiment = cfg["boundary_variants"][0], cfg["experiments"][0]
+        cfg["boundary_variants"] = [dict(base_boundary, name=boundary_name + "_power" + tag,
+                                          score_power=number) for number, tag in zip(powers, tags)]
+        cfg["experiments"] = [dict(base_experiment, name="power" + tag,
+                                    boundary=boundary_name + "_power" + tag) for tag in tags]
+        model["output_suffix"] = model["output_suffix"].replace(
+            f"_{power_tag}_{curvature_tag}_{center}_", f"_powers{'vs'.join(tags)}_{curvature_tag}_{center}_", 1)
+        cfg["report_compare_limit"] = len(powers)
+        cfg["report_compare_columns"] = len(powers)
     return cfg, model

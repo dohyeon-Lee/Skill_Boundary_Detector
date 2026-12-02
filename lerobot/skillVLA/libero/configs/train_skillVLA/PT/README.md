@@ -76,9 +76,17 @@ cd lerobot/skillVLA/libero/configs/train_skillVLA/PT/VSA
 
 RunPod의 GPU 종류·개수·템플릿·디스크는
 `skillVLA/servers/runpod.yaml`의 `gpu_type`, `gpu_count`, `template_id`, `disk_gb`로
-설정합니다. 기본은 과거 템플릿 `bdp37qb1ma`, B200 1개, 컨테이너 디스크 200GB이며
+설정합니다. 현재는 과거 템플릿 `bdp37qb1ma`, RTX PRO 6000 Blackwell Server 1개, 컨테이너 디스크 200GB이며
 별도 볼륨은 생성하지 않습니다. `--runpod_submit`도 같은 동작의 별칭입니다.
 기존 `setup_env.sh --runpod` 환경 설치 명령은 그대로 유지합니다.
+
+SkillVLA PT/FT는 `servers/runpod.yaml`의 `gpu_count`를 바꿔도 원본 학습 YAML의
+전체 batch와 실제 LR을 유지합니다. 예를 들어 batch 16 · GPU 1개를 기준으로
+GPU 2개를 요청하면 GPU당 batch 8로 실행하고 실제 LR은 그대로 사용합니다.
+native resolver의 GPU 수에 따른 LR 배수도 제출용 `_runpod_training` 설정에서
+상쇄합니다. 원본 YAML·결과 폴더명·warmup·총 학습 step은 바뀌지 않습니다.
+전체 batch가 GPU 수로 나눠떨어지지 않으면 Pod 생성 전에 거부합니다.
+`--runpod-plan`에서 `training_distribution`으로 실제 실행 값을 확인할 수 있습니다.
 
 제출은 랩서버에서 백그라운드로 진행하며 `.cache/runpod_launches/<ID>/`에
 상태·로그를 저장합니다. HF 입력을 먼저 준비·검증한 뒤 GPU를 생성하고,
@@ -87,11 +95,21 @@ Pod에서 환경 설치·다운로드·SHA-256 검증 후 기존 학습 스크�
 학습 YAML은 제출 시 고정되며, Pod GPU 개수에 맞춰 원격 복사본의 학습 GPU 수를
 맞춥니다. 이후 원본 YAML을 고쳐도 실행 중인 학습은 바뀌지 않습니다.
 Pod 생성 응답이 유실되면 같은 이름을 조회하고, 새 Pod를 중복 생성하지 않습니다.
-학습 제출 후 Pod는 유지됩니다. RunPod Desk에서 진행상황과 중단을 관리합니다.
+VSA RunPod 실행은 학습 YAML의 `training.keep_checkpoints`를 로컬 최신 보관 개수로,
+`training.protect_checkpoints`를 HF 영구 보관 대상으로 사용합니다. HF에는 보호 단계만
+업로드하며, 검증된 과거 보호 체크포인트도 로컬에서는 지웁니다. 업로드가 지연될 때만
+보호 파일을 임시 유지합니다. 보호 대상은 별도 watchdog 숫자로 재설정하지 않습니다.
+정상 완료하면 마지막 보호 체크포인트 업로드를 확인한 뒤 Pod를 중단합니다.
+시작 실패·학습 오류·감시 프로세스 비정상 종료 시에도 중단하며 자동으로 재제출하지 않습니다.
+Pod 내부 감시와 랩서버 controller가 함께 확인합니다. 영구 볼륨을 쓰지 않으므로
+중단하면 컨테이너 디스크 데이터도 지워지고 GPU·컨테이너 디스크 과금이 멈춥니다.
+HF 업로드가 검증된 보호 체크포인트만 중단 후에도 남습니다. 오류 시 즉시 중단하거나
+완료 후 HF 업로드가 반복 실패해 중단하면 미업로드 로컬 파일은 복구할 수 없습니다.
+RunPod Desk의 중단 버튼도 동일하게 적용됩니다.
 
 `training.gradient_checkpointing`에서 LLM(`vlm`), Vision(`vision`),
 Action Expert(`action_expert`), Skill planner(`skill_planner`)를 각각 지정합니다.
-현재는 모두 false입니다. 체크포인트는 최신 1개와 50k/100k를 보관하며,
+현재는 Action Expert·Skill planner만 true입니다. YAML의 보호 단계는 50k/100k/150k이며,
 동일 모델·suffix로 재실행하면 `checkpoints/last`에서 이어학습합니다.
 
 ## Predictor modes and spatial targets

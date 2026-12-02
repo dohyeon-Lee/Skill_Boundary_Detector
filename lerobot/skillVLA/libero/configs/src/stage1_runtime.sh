@@ -23,7 +23,7 @@ stage1_configure_launcher() {
   fi
   TRAIN_LAUNCH=("${entrypoint}")
   if (( gpus > 1 )); then
-    TRAIN_LAUNCH=(accelerate launch --num_processes="${gpus}" "${entrypoint}")
+    TRAIN_LAUNCH=(accelerate launch --multi_gpu --num_machines=1 --num_processes="${gpus}" "${entrypoint}")
   fi
 }
 

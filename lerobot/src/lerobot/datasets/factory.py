@@ -571,6 +571,7 @@ def make_dataset(cfg: TrainPipelineConfig) -> ABCNativeDataset | LeRobotDataset 
                                 cfg.policy
                             ),
                             bspline_gripper_action=bool(getattr(cfg.policy, "bspline_gripper_action", False)),
+                            bspline_trajectory=str(getattr(cfg.policy, "bspline_trajectory", "")),
                             bspline_skill_state_tokens=(
                                 int(getattr(cfg.policy, "bspline_tokens", 30))
                                 if getattr(cfg.policy, "uses_bspline_plan", False)

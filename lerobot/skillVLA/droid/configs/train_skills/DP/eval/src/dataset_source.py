@@ -63,6 +63,9 @@ def resolve_task_ids(cfg):
 
 def make_source(cfg, settings):
     import pandas as pd
+    include_gripper = cfg.get('pca_include_gripper', True)
+    if type(include_gripper) is not bool:
+        raise ValueError('pca_include_gripper must be a YAML true/false boolean')
     if settings['task_id_space'] != 'dataset':
         raise ValueError('DROID uses dataset task IDs, not LIBERO suite IDs')
     dataset = dataset_path(cfg)
@@ -141,6 +144,6 @@ def make_source(cfg, settings):
         action=dict(dim=dimension, mode=mode, relative_exclude_joints=['gripper'], gripper_mode='discrete',
                     gripper_indices=[dimension-1], gripper_values=[0, 1], gripper_threshold=0.5),
         **({'dataset_selection': selection} if selection else {}),
-        probe={'exclude_indices': [dimension-1]}, detector=dict(noise_scheduler_type='DDIM', num_inference_steps=10,
+        probe={'exclude_indices': [] if include_gripper else [dimension-1]}, detector=dict(noise_scheduler_type='DDIM', num_inference_steps=10,
         eval_at_step=7, replan_interval=int(settings['probe_variants'][0]['replan_interval']),
         n_gmm_components=5, min_skill_len=10))

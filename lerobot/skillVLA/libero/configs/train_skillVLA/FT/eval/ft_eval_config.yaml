@@ -1,26 +1,25 @@
-# 고정된 기존 VSA FT5K + 통합 Term (PT100K → FT5K), 기존 1ep Predictor FT20K
+# Term-start-proprio VSA FT10K · combination 1 · matching Predictor FT20K
 model_defaults:
   focus_source: predictor
   pose_source: auto
   expert_xyz_source: auto
 models:
-  - label: separateVSA5k_TermRetrofitFT5k_Pred20k
-    model_dir: separate_vsa5k_termbn_pt_then_ft_d320821dda_ft
-    checkpoint: '005000'
+  - label: termstartproprio_FT10k_Pred20k_id1
+    model_dir: bs16_libero_90_full_full_FSQ333_contrastive_2000_pt_grounded_UV_run8b32fb0cde_detach_vlmtermGT_k10_s1_pw2_w1_termstartproprio_vlast9_100k_libero_10_selected_ep1_a5ce1db86326_ft_bs16_frozenexpert_skillbspline_ep1_pertask
+    checkpoint: '010000'
     external_predictor_model: bs16_FSQ333_contrastive_2000_ft_grounded_libero_90_full_full_libero_10_full_1_predictor_uv_fullvlm_mode2_uvclip_lab
     external_predictor_checkpoint: '020000'
     skill_source: external
-    advance_mode: own       # 새로 붙여 학습한 통합 terminator 사용
+    advance_mode: own       # VSA 내장 terminator 사용
     end_mode: termination
 
-# compact adapter의 manifest에 기록된 고정 VSA를 함께 불러옴.
-output_name: separateVSA5k_retrofitTermFT5k_Pred20k_ep1_r5_th05
+output_name: termstartproprio_ft10k_pred20k_ep1_id1_r5_th03
 resume: true
 
 target_task: libero_10
 gt_dataset:
   skillvla_root: skillvla
-  source: libero_10_full_1
+  source: libero_10_selected_ep1_a5ce1db86326
   run: FSQ333_contrastive_2000_ft_grounded
 task_ids: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
 n_episodes: 10
@@ -38,7 +37,7 @@ n_action_steps: 5
 
 terminator:
   end_mode: termination
-  end_threshold: 0.5
+  end_threshold: 0.3
   gt_termination_min_fraction: 0.5
   immediate_replan_on_skill_end: true
   min_skill_steps: 5

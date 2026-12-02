@@ -6,6 +6,7 @@ import argparse
 import fcntl
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -60,6 +61,41 @@ def resources(profile):
     return result
 
 
+def training_distribution(script, settings, gpu_count):
+    """Keep the source SkillVLA effective batch and LR when changing GPU count."""
+    if 'train_skillVLA' not in Path(script).parts:
+        if gpu_count > 1:
+            raise ValueError('Automatic RunPod batch/LR redistribution currently supports SkillVLA training only')
+        return None
+    source_gpus = int(settings['num_gpus'])
+    source_batch = int(settings['batch_size'])
+    global_batch = source_batch * source_gpus
+    lr = float(settings['lr'])
+    if min(source_gpus, source_batch, gpu_count) <= 0 or not math.isfinite(lr) or lr <= 0:
+        raise ValueError('Invalid source GPU count, batch size or learning rate')
+    if global_batch % gpu_count:
+        raise ValueError(f'Global batch {global_batch} is not divisible by RunPod gpu_count={gpu_count}; '
+                         'choose a GPU count that preserves the original batch exactly')
+    if settings.get('stage1_group_runs_json', '[]') not in ('[]', [], None):
+        if source_gpus != gpu_count:
+            raise ValueError('RunPod redistribution requires one training model, not a concurrent VSA group')
+        return None
+    return dict(source_gpu_count=source_gpus, source_batch_size=source_batch,
+                gpu_count=gpu_count, global_batch_size=global_batch,
+                batch_size=global_batch // gpu_count, lr=lr)
+
+
+def configure_training_snapshot(path, gpu_count, distribution):
+    """Only the frozen copy changes; native run naming still uses the source batch."""
+    import yaml
+    recipe = yaml.safe_load(path.read_text())
+    recipe.setdefault('training', {}).setdefault('dataloader', {})['gpus'] = gpu_count
+    recipe.setdefault('slurm', {})['gres'] = f'gpu:{gpu_count}'
+    if distribution:
+        recipe['_runpod_training'] = distribution
+    path.write_text(yaml.safe_dump(recipe, sort_keys=False, allow_unicode=True))
+
+
 def request(key, route, body=None):
     if body is None:
         return api._api_json(key, BASE + route)
@@ -91,6 +127,7 @@ def plan(script, args, root=ROOT, env=None):
     selected = yonsei.selectors(env)
     forwarded = parse_flags(args)
     config, settings = yonsei.resolve_settings(script, forwarded, selected, root)
+    distribution = training_distribution(relative, settings, chosen['gpu_count'])
     inputs = yonsei.input_paths(settings, root) + list(yonsei.configured_file_inputs(config, root))
     inputs = sorted(set(inputs), key=str)
     inputs = [p for p in inputs if not any(p != q and q.is_dir() and p.is_relative_to(q) for q in inputs)]
@@ -98,13 +135,19 @@ def plan(script, args, root=ROOT, env=None):
     output = settings.get('pt_output_dir', settings.get('output_dir'))
     if output and (Path(output) / 'checkpoints/last').is_dir():
         inputs.append(Path(output) / 'checkpoints/last')
+    lifecycle = None
+    if 'train_skillVLA' in relative.parts and relative.parent.name == 'VSA':
+        from tools.runpod.training_lifecycle import policy
+        lifecycle = policy({**profile, **settings}, root, '/workspace/Skill_Boundary_Detector')
     return dict(script=relative.as_posix(), args=forwarded, config=str(config),
         inputs=[str(p) for p in inputs], environment=selected, settings=settings,
-        profile=profile, resources=chosen)
+        profile=profile, resources=chosen, training_lifecycle=lifecycle,
+        training_distribution=distribution)
 
 
 def public_plan(value):
-    return {key: value[key] for key in ('script', 'args', 'config', 'inputs', 'resources')}
+    return {key: value.get(key) for key in ('script', 'args', 'config', 'inputs', 'resources',
+                                          'training_lifecycle', 'training_distribution')}
 
 
 def create_once(audit, key, body):
@@ -134,6 +177,7 @@ def ssh_options(audit):
 
 
 def controller(path):
+    runpod_assets.configure_network()
     from tools.remote import yonsei
     audit = path.parent
     with (audit / 'controller.lock').open('a') as lock:
@@ -148,6 +192,9 @@ def controller(path):
             stage('preparing_hf_inputs')
             source = Path(value['source'])
             settings = {**value['profile'], **value['settings']}
+            if value.get('training_lifecycle'):
+                from huggingface_hub import HfApi
+                HfApi().auth_check(value['training_lifecycle']['repo'], repo_type='model', write=True)
             inputs = runpod_assets.prepare(source, [Path(p) for p in value['inputs']], settings)
             # Fail before renting a GPU if the configured disk cannot hold even
             # the inputs and a base installation. Training retention stays YAML-owned.
@@ -171,19 +218,16 @@ def controller(path):
             manifest = dict(project=destination, source=str(source), script=value['script'], args=forwarded,
                 environment={k: relocate(v) for k, v in value['environment'].items()}, inputs=inputs,
                 groot=str(settings.get('skillvla_backbone', '')).startswith('groot_'),
-                gpu_count=r['gpu_count'])
+                gpu_count=r['gpu_count'], training_lifecycle=value.get('training_lifecycle'))
             with (audit / 'manifest.json').open('w') as stream:
                 json.dump(manifest, stream)
             packet = audit / 'code'
             packet.mkdir(exist_ok=True)
-            yonsei.freeze(source, destination, value['profile'], packet, Path(value['config']),
-                          {Path(value['script'])}, settings=value['settings'])
-            # The Pod GPU count owns this remote launch's data-parallel world size.
-            import yaml
+            if not value.get('code_frozen'):
+                yonsei.freeze(source, destination, value['profile'], packet, Path(value['config']),
+                              {Path(value['script'])}, settings=value['settings'])
             config = packet / Path(value['config']).relative_to(source)
-            recipe = yaml.safe_load(config.read_text())
-            recipe.setdefault('training', {}).setdefault('dataloader', {})['gpus'] = r['gpu_count']
-            config.write_text(yaml.safe_dump(recipe, sort_keys=False, allow_unicode=True))
+            configure_training_snapshot(config, r['gpu_count'], value.get('training_distribution'))
             hashes = {}
             with tarfile.open(audit / 'code.tar.gz', 'w:gz') as archive:
                 for file in packet.rglob('*'):
@@ -224,35 +268,94 @@ def controller(path):
                 "tarfile.open('/workspace/sbd-code.tar.gz').extractall(r,filter='data'); "
                 "p=r/'tools/remote/runpod.py'; "
                 "log=open('/workspace/sbd-training-bootstrap.log','ab'); "
-                "subprocess.Popen(['python3','-u',str(p),'bootstrap','/workspace/sbd-manifest.json'],"
-                "stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,start_new_session=True)"
+                "child=subprocess.Popen(['python3','-u',str(p),'bootstrap','/workspace/sbd-manifest.json'],"
+                "stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,start_new_session=True);print(child.pid)"
             )
-            subprocess.run([*ssh, 'python3 -c ' + shlex.quote(bootstrap)], check=True)
+            started = subprocess.run([*ssh, 'python3 -c ' + shlex.quote(bootstrap)],
+                                     check=True, capture_output=True, text=True)
+            bootstrap_pid = int(started.stdout.strip())
             stage('setting_up', pod_id=pod_id)
-            while True:
-                result = subprocess.run([*ssh, 'cat /workspace/sbd-training-state.json'], capture_output=True, text=True, timeout=35)
+            setup_probe = (
+                "import json;from pathlib import Path;"
+                "s=Path('/workspace/sbd-training-state.json');"
+                "v=json.loads(s.read_text()) if s.exists() else {'stage':'starting'};"
+                f"p=Path('/proc/{bootstrap_pid}/stat');"
+                "v['bootstrap_alive']=p.exists() and p.read_text().rsplit(')',1)[1].split()[0]!='Z';"
+                "print(json.dumps(v))"
+            )
+            setup_deadline = time.monotonic() + 3600
+            disconnected = 0
+            while time.monotonic() < setup_deadline:
+                result = subprocess.run([*ssh, 'python3 -c ' + shlex.quote(setup_probe)],
+                                        capture_output=True, text=True, timeout=35)
                 if result.returncode == 0:
+                    disconnected = 0
                     state = json.loads(result.stdout)
                     stage(state['stage'], pod_id=pod_id)
                     if state['stage'] == 'submitted':
                         atomic(audit / 'submitted.json', dict(pod_id=pod_id, **state))
+                        if manifest.get('training_lifecycle'):
+                            stage('watching_training', pod_id=pod_id, job_id=state['job_id'])
+                            watch_training(audit, key, pod_id, ssh, state)
                         return 0
                     if state['stage'] == 'failed':
                         raise RuntimeError('Pod bootstrap failed; see /workspace/sbd-training-bootstrap.log')
+                    if not state['bootstrap_alive']:
+                        raise RuntimeError('Pod environment/bootstrap process exited before training submission')
+                else:
+                    disconnected += 1
+                    if disconnected >= 10:
+                        raise RuntimeError('Lost contact with the Pod during training setup')
                 time.sleep(10)
+            raise TimeoutError('Pod training setup did not finish within one hour')
         except Exception as error:
             stage('failed', pod_id=pod_id, error=str(error))
-            # Stop only a positively failed bootstrap. An ambiguous SSH result
-            # must never interrupt a training job which may already be running.
-            if pod_id and ssh:
+            # This controller owns a newly created Pod. The requested lifecycle
+            # stops it on any startup/submission/monitoring error, keeping disk.
+            if pod_id:
                 try:
-                    result = subprocess.run([*ssh, 'cat /workspace/sbd-training-state.json'], capture_output=True, text=True, timeout=30)
-                    if result.returncode == 0 and json.loads(result.stdout).get('stage') == 'failed':
-                        request(key, '/pods/' + pod_id + '/action', {'action': 'stop'})
-                        stage('bootstrap_failed_pod_stopped', pod_id=pod_id, error=str(error))
+                    request(key, '/pods/' + pod_id + '/action', {'action': 'stop'})
+                    stage('failed_pod_stop_requested', pod_id=pod_id, error=str(error))
                 except Exception:
                     pass
             raise
+
+
+def watch_training(audit, key, pod_id, ssh, receipt):
+    """Lab-side guard also covers a remote lifecycle process crashing at startup."""
+    root = '/workspace/Skill_Boundary_Detector'
+    job, watcher = str(receipt['job_id']), int(receipt['lifecycle_pid'])
+    if not job.isdigit():
+        raise ValueError('Invalid submitted local job ID')
+    probe = (
+        "import json,os;from pathlib import Path;"
+        f"p=Path({root!r})/'.cache/local_jobs'/{job!r};"
+        "e=p.with_suffix('.exit');"
+        f"w=Path('/proc/{watcher}/stat');"
+        "print(json.dumps({'exit':e.read_text().strip() if e.exists() else None,"
+        "'watcher_alive':w.exists() and w.read_text().rsplit(')',1)[1].split()[0]!='Z'}))"
+    )
+    failures = 0
+    while True:
+        pod = api.fetch_pod(key, pod_id)
+        if pod.get('status') in {'EXITED', 'STOPPED', 'TERMINATED'}:
+            atomic(audit / 'state.json', dict(stage='pod_stopped', pod_id=pod_id, time=time.time()))
+            return
+        result = subprocess.run([*ssh, 'python3 -c ' + shlex.quote(probe)],
+                                capture_output=True, text=True, timeout=35)
+        if result.returncode:
+            failures += 1
+            if failures >= 10:
+                raise RuntimeError('Training monitoring lost contact with the owned Pod')
+        else:
+            failures = 0
+            state = json.loads(result.stdout)
+            if state['exit'] not in (None, '0') or not state['watcher_alive']:
+                request(key, '/pods/' + pod_id + '/action', {'action': 'stop'})
+                atomic(audit / 'state.json', dict(stage='training_error_stop_requested',
+                    pod_id=pod_id, exit_code=state['exit'], time=time.time()))
+                return
+        time.sleep(10)
 
 
 def bootstrap(path):
@@ -271,7 +374,7 @@ def bootstrap(path):
             for field in Path('/proc/1/environ').read_bytes().split(b'\0'):
                 if b'=' in field:
                     key, value = field.split(b'=', 1)
-                    if key.decode() in {'HF_TOKEN', 'HUGGING_FACE_HUB_TOKEN', 'WANDB_API_KEY'}:
+                    if key.decode() in {'HF_TOKEN', 'HUGGING_FACE_HUB_TOKEN', 'WANDB_API_KEY', 'RUNPOD_API_KEY', 'RUNPOD_POD_ID'}:
                         os.environ[key.decode()] = value.decode()
             environment = {k: v for k, v in os.environ.items()
                            if not k.startswith(('SLURM_', 'SBD_')) and k not in {'CUDA_VISIBLE_DEVICES', 'VIRTUAL_ENV', 'PYTHONPATH'}}
@@ -297,6 +400,13 @@ def bootstrap(path):
                 subprocess.run(['bash', 'setup_env.sh', '--groot-only'], cwd=root, env=environment, check=True)
             environment.update(manifest['environment'])
             environment['PYTHONPATH'] = str(root / 'lerobot/src')
+            if manifest.get('training_lifecycle'):
+                environment['SBD_GPU_GUARD_TERMINAL_ON_OOM'] = '1'
+                if not environment.get('RUNPOD_API_KEY') or not environment.get('RUNPOD_POD_ID'):
+                    raise ValueError('RunPod automatic stop requires the Pod scoped API key and ID')
+                subprocess.run([str(root / '.venv/bin/python'), '-c',
+                    'from huggingface_hub import HfApi;import sys;HfApi().auth_check(sys.argv[1],repo_type="model",write=True)',
+                    manifest['training_lifecycle']['repo']], env=environment, check=True)
             stage('submitting')
             result = subprocess.run(['bash', str(root / manifest['script']), *manifest['args']],
                                     cwd=root / Path(manifest['script']).parent, env=environment,
@@ -304,7 +414,18 @@ def bootstrap(path):
             print(result.stdout, flush=True)
             if result.returncode:
                 raise RuntimeError('Native training launcher failed')
-            atomic(state_path, dict(stage='submitted', time=time.time(), launch_output=result.stdout))
+            receipt = dict(stage='submitted', time=time.time(), launch_output=result.stdout)
+            if manifest.get('training_lifecycle'):
+                jobs = re.findall(r'Submitted local job (\d+)', result.stdout)
+                if len(jobs) != 1:
+                    raise ValueError('Expected exactly one submitted VSA local job')
+                with Path('/workspace/sbd-training-lifecycle.log').open('ab') as log:
+                    child = subprocess.Popen([str(root / '.venv/bin/python'), '-u',
+                        str(root / 'tools/runpod/training_lifecycle.py'), str(path), jobs[0]],
+                        cwd=root, env=environment, stdin=subprocess.DEVNULL, stdout=log,
+                        stderr=subprocess.STDOUT, start_new_session=True)
+                receipt.update(job_id=jobs[0], lifecycle_pid=child.pid)
+            atomic(state_path, receipt)
             return 0
         except Exception:
             stage('failed')
@@ -345,6 +466,15 @@ def main():
     audit = ROOT / '.cache/runpod_launches' / identifier
     audit.mkdir(parents=True)
     value.update(source=str(ROOT), name='sbd-train-' + identifier)
+    # Freeze before returning the shell prompt. Long HF preparation must not
+    # pick up YAML/code edits made for the user's next experiment.
+    from tools.remote import yonsei
+    packet = audit / 'code'
+    packet.mkdir()
+    print('Freezing training code and YAML...', flush=True)
+    yonsei.freeze(ROOT, '/workspace/Skill_Boundary_Detector', value['profile'], packet,
+                  Path(value['config']), {Path(value['script'])}, settings=value['settings'])
+    value['code_frozen'] = True
     atomic(audit / 'plan.json', value)
     atomic(audit / 'state.json', dict(stage='queued'))
     with (audit / 'controller.log').open('ab') as log:

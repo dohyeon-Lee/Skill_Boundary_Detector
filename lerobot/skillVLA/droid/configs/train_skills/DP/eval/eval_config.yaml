@@ -3,6 +3,7 @@ sbd_prediction_horizon: all  # checkpoint prediction length (currently 18 = 1.2 
 replan_interval: 8         # approximately half of VLA chunk15 (~0.53 s)
 gaussian_center: current_gt
 pca_scope: dataset          # whole selected dataset group; threshold uses only evaluation episodes
+pca_include_gripper: true  # default: PCA and GMM scoring include gripper; false selects arm-only analysis
 
 initial_mask: true         # exclude checkpoint history: first 30 frames (2s at 15Hz)
 terminal_mask: true        # exclude the fixed final 24-frame guard; false retains them
@@ -17,18 +18,19 @@ peak_curvature_scale: 0
 eval_workers: 2
 eval_cpus_per_task: 8
 
-# Basic coffee DP: global coffee_making/all selects the unfiltered 25 demos.
-# target_dataset inherits global selection (coffee_making_joint_velocity).
-# The lab checkpoint import has the _yonsei suffix; this is the original DP run.
-dp_run_name: '{source_dataset}_delta_joint_future_only_obs30_future18_transformer_constLR_small_yonsei'
+# Cross-dataset analysis: play-trained DP, evaluated on coffee v2 noops.
+# These eval-only overrides do not change the global training dataset.
+source_dataset: coffee_making_v2_noops
+target_dataset: coffee_making_v2_noops_joint_velocity
+dp_run_name: 'play_data_noops_delta_joint_future_only_obs30_future18_transformer_constLR_small_yonsei'
 dp_checkpoint: 100000
 
 # DROID task IDs are stored language-prompt IDs, not LIBERO suite IDs.
 # all + n_tasks selects the first N IDs; an explicit list preserves its order.
 task_ids: all
-n_tasks: all               # coffee currently has one prompt ID
-n_episodes: 25             # all 25 original coffee episodes
-output_name: '{source_dataset}_delta_joint_obs30_future18_alltasks_25ep_100k'
+n_tasks: all               # dataset language-prompt IDs
+n_episodes: 10
+output_name: playDP100k_on_coffee_making_v2_noops_delta_joint_obs30_future18_alltasks_10ep_gripper_included
 
 # Exterior 1 by default. Other preserved views: wrist_image, image2.
 report_image_key: observation.images.image

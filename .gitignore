@@ -96,6 +96,8 @@ Thumbs.db
 
 # ── 생성된 HTML 리포트 (대용량) ──────────────────────────────────────
 *.html
+!lerobot/skillVLA/abc/configs/train_skills/DP/eval/src/together_template.html
+!lerobot/skillVLA/droid/configs/train_skills/FSQ/eval/src/comparison_report.html
 !tools/server_sync/static/index.html
 !tools/server_sync/static/hf_index.html
 !tools/slurm_monitor/static/index.html
@@ -112,6 +114,7 @@ lerobot/skillVLA/libero/configs/train_skillVLA/PT/eval/attention_outputs/
 
 # Per-submit frozen config copies (snapshot_config.sh)
 .config_snapshots/
+.parallel_runs/
 .hf_configs/
 
 # ── Training/slurm logs under libero configs (folders + job stdout/stderr) ──

@@ -416,6 +416,20 @@ def build_settings(cfg: dict[str, Any]) -> dict[str, Any]:
     if ft_freeze_expert:
         ft_run_name += "_frozenexpert"
 
+    # Opt-in shared episode selection used by SkillVLA FT/run_parallel.sh.
+    # Legacy individual pi05 recipes omit it and keep their original outputs.
+    ft_episodes = None
+    if "ft_episode_selection" in cfg:
+        selection = cfg["ft_episode_selection"]
+        if not isinstance(selection, dict):
+            raise ValueError("ft_episode_selection must be an episode-selection mapping.")
+        helper = runpy.run_path(str(Path(__file__).resolve().parents[3]
+                                    / "train_skills/src/train_skills_config.py"))
+        episode_config = {"dataset": selection}
+        ft_episodes = helper["resolve_training_episodes"](
+            episode_config, project_root / ft_dataset_root / ft_dataset)
+        ft_run_name += helper["training_episode_suffix"](episode_config, ft_episodes)
+
     settings = {
         "project_root": project_root,
         "lerobot_root": lerobot_root,
@@ -457,6 +471,8 @@ def build_settings(cfg: dict[str, Any]) -> dict[str, Any]:
         "ft_dataset": ft_dataset,
         "ft_dataset_root": ft_dataset_root,
         "ft_dataset_dir": project_root / ft_dataset_root / ft_dataset,
+        **({"ft_dataset_episodes": json.dumps(ft_episodes, separators=(",", ":"))}
+           if "ft_episode_selection" in cfg else {}),
         "ft_batch_size": ft_batch_size,
         "ft_num_workers": int(get_value(cfg, "ft_num_workers", 4, env="FT_NUM_WORKERS")),
         "ft_cpu_threads": int(get_value(cfg, "ft_cpu_threads", 4)),

@@ -50,6 +50,13 @@ SSH logout triggering systemd `RemoveIPC` on live DataLoader shared memory.
 No extra `srun` step or GPU allocation is created.
 Failed node queries retain the last reading marked as delayed with its timestamp.
 
+The Slurm refresh interval is measured between poll starts. Finished allocations
+reuse their discovered metadata, and finished trainer attempts reuse log and
+checkpoint summaries until their lifecycle, resource, stop, or allocation records
+change. This keeps accumulated history from delaying live updates. The state API
+also reports `training_updated_at` and `poll_duration_s` separately from the
+allocation timestamp.
+
 - **개별 학습** cards track trainer attempts separately from the Slurm GPU
   allocation cards. Each trainer has its own saved prompt, receipt and automatic
   completion notification, even while its srun allocation remains RUNNING.

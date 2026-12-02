@@ -175,6 +175,10 @@ def main():
         # Shared trainer restores optimizer/RNG/processors as well as weights.
         sys.argv = [sys.argv[0], '--config_path=' + str(last), '--resume=true']
         cfg = resume_config(cfg, last, args.component)
+        if recipe.get('_runpod_training'):
+            # GPU redistribution changes execution geometry, not the restored
+            # optimizer/scheduler state or the effective global batch.
+            cfg.batch_size = settings['batch_size']
     else:
         sys.argv = [sys.argv[0]]
     from lerobot.scripts.lerobot_train import train

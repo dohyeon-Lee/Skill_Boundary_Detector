@@ -108,6 +108,15 @@ def build_settings(config_path: str, *, analysis_domain="abc", eval_dir_override
     if workers < 1 or workers > settings["dp_ablation_cpus"]:
         raise ValueError("eval_workers must be positive and no greater than eval_cpus_per_task")
     payload = json.loads(settings["dp_ablation_settings_json"])
+    gpus = cfg.get("eval_num_gpus", 1)
+    if isinstance(gpus, bool) or not isinstance(gpus, int) or not 1 <= gpus <= 64:
+        raise ValueError("eval_num_gpus must be an integer from 1 to 64")
+    if gpus > 1 and (analysis_domain != "libero" or workers != 1):
+        raise ValueError("Multi-GPU DP evaluation requires LIBERO and eval_workers: 1 per GPU")
+    settings["dp_ablation_num_gpus"] = gpus
+    payload["num_gpus"] = gpus
+    if cfg.get("resume_artifact_dir"):
+        payload["resume_artifact_dir"] = str(cfg["resume_artifact_dir"])
     payload["policy_checkpoint_override"] = str(cfg.get("policy_checkpoint", payload["policy_checkpoint_override"]))
     payload.update(workers=workers, cpu_budget=settings["dp_ablation_cpus"], analysis_domain=analysis_domain)
     if standalone:

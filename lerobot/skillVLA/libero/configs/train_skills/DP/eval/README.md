@@ -4,6 +4,31 @@ Edit `eval_config.yaml`, then run `./submit_eval.sh`. This uses the same partial
 build, CPU cache reuse, video report, and comparison player as ABC's `DP/eval`.
 A completed `build_data`/FSQ skillset is not required.
 
+The current config compares `compare_score_powers: [2, 1]` on all 89 scene tasks
+present in `libero_90_full_full`, using the first 20 episodes per scene (1,780
+episodes; suite task 51 is absent). Submit on Yonsei with
+`./submit_eval.sh --yonsei`; `servers/yonsei.yaml` selects `base` / `base_qos`.
+One GPU worker shares the standard DP10K inference, PCA and GMM between powers;
+each power computes its own mean threshold from the same selected episodes.
+Remove `compare_score_powers` to evaluate only `score_power` as before.
+
+The landing page links to task-specific synchronized together players and
+`src/power_comparison.html` / `src/skill_count_comparison.csv`. Counts are internal
+boundaries plus one. Statistics include within-task population variance/std,
+mode fraction, no-split fraction and DTW-aligned boundary F1 (with eligible pair
+counts). The dedicated table excludes no-cut pairs from position F1. These
+diagnose repeatability, not ground-truth semantic accuracy.
+
+`eval_num_gpus: 4` submits four independent one-GPU Slurm array tasks, one
+worker per GPU, followed by a CPU-only report job. Episodes are disjoint and
+balanced by remaining frame work. The report verifies all shard completion
+markers before calibrating on the complete corpus; a failed shard cannot
+silently produce a partial-corpus threshold. `eval_num_gpus: 1` retains the
+original single-job path. For an interrupted run, an optional
+`advanced.resume_artifact_dir` can import compatible PCA/probe/GMM caches after
+checking the exact source manifest. Completed NPZs are preserved; temporary
+files from interrupted writers are skipped.
+
 ```bash
 ./submit_eval.sh --dry-run       # Check checkpoint, episodes and cache readiness.
 ./submit_eval.sh                 # Cached descriptors: CPU. Missing descriptors: GPU job.
@@ -78,15 +103,19 @@ is computed separately on CPU and never changes the SBD boundaries.
 The report suffix is `_pure_noise`; raw caches include
 `pure_noise_reverse10_x0step7_final10_v1`, and cached re-renders need no GPU.
 This mode performs ten UNet calls per anchor rather than one.
-LIBERO retains its covariance-gated cosine metric, 10-frame terminal mask,
-power 2, replan 5, NMS 15, and SG 7/4 defaults. PCA includes the gripper dimension
+LIBERO retains its covariance-gated cosine metric, 24-frame terminal mask,
+power 2, replan 5, NMS 15, and SG 7/4 defaults. The shipped config selects the
+original Transformer-small 10k checkpoint used by
+`FSQ333_contrastive_2000_pt_grounded` (batch 64, seed 42), with full-dataset PCA.
+PCA includes the gripper dimension
 as in the original LIBERO reference condition. Detailed defaults are documented
 in `src/defaults.py`; optional `advanced` entries override hidden settings.
 
-The initial mask follows the checkpoint's observation history automatically
-(`obs20` masks frames 0–19). Evaluation and full builds exclude these anchors
-before smoothing, episode/global threshold means, and boundary selection.
-Video graphs shade the initial mask blue; existing DP caches can be reused.
+The shipped `initial_mask: false` matches the original PT/FT standard: no
+initial frames are masked. Setting it to `true` instead masks one observation
+history (`obs20`: frames 0–19), excluding those anchors before smoothing,
+episode/global threshold means, and boundary selection. Terminal masking
+excludes the final 24 frames in either case. Existing DP caches can be reused.
 
 The shipped `pca_scope: dataset` uses the **complete dataset** for PCA while
 evaluation and the pooled score threshold still use only the selected episodes.

@@ -19,7 +19,7 @@ Set `dp_checkpoint` to a saved step, such as `10000`, or `last`; its default is
 No evaluation is automatically chained after training.
 
 The recipe uses the shared LIBERO scoring pipeline. The live base YAML currently
-selects power **1** and disables both endpoint masks:
+selects power **1**, SG **13/10**, and both endpoint masks:
 
 | Setting | Value |
 | --- | --- |
@@ -30,8 +30,8 @@ selects power **1** and disables both endpoint masks:
 | GMM | Fixed K=5, diagonal, weighted, n_init=10, max_iter=300, no reference center |
 | Boundary score | Covariance-gated cosine, power 1 |
 | Threshold | One dataset-global mean over the selected evaluation episodes |
-| Replan / SG / NMS / min skill | 8 frames / 7 anchors, order 4 / 23 frames / 10 frames |
-| Masks | `initial_mask: false`, `terminal_mask: false` |
+| Replan / SG / NMS / min skill | 8 frames / 13 anchors, order 10 / 23 frames / 10 frames |
+| Masks | Initial checkpoint history (30 frames), terminal 24 frames |
 
 The scoring and smoothing follow the maintained LIBERO evaluator. Replanning
 uses 8 frames (~0.53 seconds), rounding half of chunk15 upward. NMS is
@@ -63,6 +63,20 @@ overlap. Workers save raw and GMM caches only. Global threshold calibration and
 report generation happen once after all workers finish. Resume reuses complete,
 matching caches. Changing CPU-only scoring settings shares those probe caches.
 Global training-only `idle_filter` switches do not remove frames from evaluation.
+
+`pca_include_gripper: true` is the default: both PCA and GMM descriptors include
+the gripper action dimension (axis 7 for velocity, axis 6 for EEF pose). The
+gripper still uses discrete projection and its original absolute commands are
+preserved. Set this selector to `false` only for an explicit arm-only ablation.
+Changing it requires separate PCA/probe/cluster caches and a new output name;
+use a suffix such as `_gripper_included` to preserve existing results.
+
+Earlier DROID manifests declared a gripper exclusion while the compact probe
+and descriptor modes were `std`. That mode actually selected every action
+axis, so those saved PCA artifacts already included gripper. Check the PCA
+artifact's `metadata.action_indices` rather than inferring effective axes from
+the old manifest alone. The selector now agrees with both effective PCA modes
+and the source manifest; `false` explicitly chooses `std_without_gripper`.
 
 ```text
 partial_build/<model>_<output_name>/

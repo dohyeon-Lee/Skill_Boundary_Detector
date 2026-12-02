@@ -2,6 +2,7 @@ import json
 import random
 import sys
 from collections import defaultdict
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -1206,6 +1207,7 @@ def test_fullskill_diagnostic_slices_cached_features_before_denoising():
     policy = SimpleNamespace(
         config=SimpleNamespace(uses_independent_skill_planner=True, skill_planner_mode="denoising",
                                uses_dual_bottleneck=True),
+        _vsa_top_crop=None,
         _skill_code=lambda batch: code,
         _skill_delta_goal=lambda batch: goal,
         model=SimpleNamespace(_last_lower_latent=latent, generate_visualization_plan=generate),
@@ -1220,7 +1222,8 @@ def test_fullskill_diagnostic_slices_cached_features_before_denoising():
 
 
 @pytest.mark.parametrize("diagnostic", [False, True])
-def test_fullskill_video_records_actual_five_step_replans_without_changing_actions_or_rng(diagnostic):
+@pytest.mark.parametrize("supports_reuse", [False, True])
+def test_fullskill_video_records_actual_five_step_replans_without_changing_actions_or_rng(diagnostic, supports_reuse):
     class Expert(_FakeExpert):
         def __init__(self):
             super().__init__()
@@ -1231,8 +1234,23 @@ def test_fullskill_video_records_actual_five_step_replans_without_changing_actio
             if diagnostic:
                 self.config.architecture_label = "uv_bspline_skill_denoising_none"
             self.model = SimpleNamespace(_bspline_prediction=None)
+            self.reused_batch = None
+            self.reuse_calls = 0
+            if supports_reuse:
+                self.reuse_observation_for_visualization = self.reuse_observation
+
+        @contextmanager
+        def reuse_observation(self, batch):
+            self.reused_batch = batch
+            self.reuse_calls += 1
+            try:
+                yield
+            finally:
+                self.reused_batch = None
 
         def predict_independent_plan_for_visualization(self, batch, *, batch_indices):
+            if supports_reuse:
+                assert self.reused_batch is batch
             # Simulate changing observation features while diagnostic noise stays fixed.
             self.model._bspline_prediction = torch.randn(len(batch_indices), 30, 8) + len(self.calls)
             return self.model._bspline_prediction
@@ -1262,6 +1280,9 @@ def test_fullskill_video_records_actual_five_step_replans_without_changing_actio
     torch.testing.assert_close(actions_on, actions_off, rtol=0, atol=0)
     assert torch.equal(rng_on, rng_off)
     assert len(on.policy.calls) == len(off.policy.calls) == 4
+    assert on.policy.reuse_calls == (4 if supports_reuse and diagnostic else 0)
+    assert off.policy.reuse_calls == 0
+    assert on.policy.reused_batch is None
     assert all("fullskill_plans" not in record for record in off.get_skill_trace())
     records = on.get_skill_trace()
     assert [[p["episode_timestep"] for p in r["fullskill_plans"]] for r in records] == [[0, 5], [10, 15]]
@@ -1298,7 +1319,7 @@ def test_fullskill_overlay_option_changes_resume_signature_only_when_enabled(mon
     assert run_eval._panel_signature(spec, {"t"}, cfg) == off
     cfg.eval.video_fullskill_overlay = True
     assert run_eval._panel_signature(spec, {"t"}, cfg) == {
-        **off, "video_fullskill_overlay": "bspline_deployed_or_auxiliary_rendered_replan_v3"}
+        **off, "video_fullskill_overlay": "bspline_latest_replan_gripper_action_or_gtwidth_v6"}
 
 
 def _stage2_batch(value: int):
@@ -4904,6 +4925,7 @@ def test_integrated_term_start_is_latched_until_an_actual_transition():
     expert = Expert()
     wrapper = Stage1OraclePolicy(
         expert, run_eval.VLMCheckpointTerminator(expert), skill_source='own', advance_mode='terminator',
+        focus_source='predictor',
         end_mode='termination', end_threshold=.5, progress_threshold=.95,
         max_skill_length=0, n_action_steps=2,
     )

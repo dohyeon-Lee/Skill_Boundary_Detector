@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+from contextlib import contextmanager
 from functools import wraps
 from pathlib import Path
 
@@ -134,6 +135,10 @@ class GrootSkillExpertPolicy(SkillExpertPolicy):
         # GR00T state dict on the GPU. load_state_dict copies into the existing
         # parameters without changing their dtype, values or strict validation.
         return super()._load_as_safetensor(model, model_file, "cpu", strict)
+
+    def reset(self):
+        super().reset()
+        self._visualization_observation_scope = None
 
     def _inputs(self, batch):
         self._prepare_termination_start(batch)
@@ -282,11 +287,15 @@ class GrootSkillExpertPolicy(SkillExpertPolicy):
     @torch.no_grad()
     @native_bf16_autocast
     def predict_action_chunk(self, batch, **kwargs):
+        original_batch = batch
         from lerobot.policies.skill_expert.vsa_top_crop import prepare_top_crop
         batch, self._vsa_top_crop = prepare_top_crop(batch, self.config, training=False)
         images, state, code, uv = self._inputs(batch)
         banks, uv = self.model.observe(images, code, uv, state)
         state_token, ids = self.model.state_token(state)
+        scope = getattr(self, "_visualization_observation_scope", None)
+        if scope is not None and scope["batch"] is original_batch and not self.training:
+            scope["features"] = (state_token, code, uv, banks)
         dim = self.model.native_config.max_action_dim if aligned(self.config) else 7
         actions = torch.randn(state.shape[0], self.config.chunk_size, dim, device=state.device)
         steps = self.model.native_config.num_inference_timesteps
@@ -294,6 +303,22 @@ class GrootSkillExpertPolicy(SkillExpertPolicy):
             time = torch.full((state.shape[0],), int(index / steps * self.model.native_config.num_timestep_buckets), device=state.device, dtype=torch.long)
             actions = actions + self.model.velocity(actions, state_token, ids, time, code, uv, banks) / steps
         return actions[..., :self.config.output_features["action"].shape[0]]
+
+    @contextmanager
+    def reuse_observation_for_visualization(self, batch):
+        """Reuse only this immutable action batch's features during its paired overlay.
+
+        The evaluator owns the scope and never modifies the batch between the
+        action and overlay calls. No cache survives a replan, reset or exception.
+        """
+        previous = getattr(self, "_visualization_observation_scope", None)
+        scope = {"batch": batch, "features": None}
+        self._visualization_observation_scope = scope
+        try:
+            yield
+        finally:
+            if self._visualization_observation_scope is scope:
+                self._visualization_observation_scope = previous
 
     @torch.no_grad()
     @native_bf16_autocast
@@ -303,23 +328,38 @@ class GrootSkillExpertPolicy(SkillExpertPolicy):
         The evaluation caller isolates RNG for this diagnostic, as for pi0.5.
         Return normalized B-spline controls in the shared overlay contract.
         """
-        from lerobot.policies.skill_expert.vsa_top_crop import prepare_top_crop
-        batch, _ = prepare_top_crop(batch, self.config, training=False, crop=self._vsa_top_crop)
-        images, state, code, uv = self._inputs(batch)
-        if batch_indices is not None:
-            images = [image[batch_indices] for image in images]
-            state, code, uv = state[batch_indices], code[batch_indices], uv[batch_indices]
-            if self.config.vlm_termination_start_proprio:
-                self.model._termination_start_state = self.model._termination_start_state[batch_indices]
-        banks, uv = self.model.observe(images, code, uv, state)
-        state_token, _ = self.model.state_token(state)
-        plan = torch.randn(state.shape[0], self.config.bspline_tokens,
-                           self.config.skill_plan_state_dim, device=state.device)
+        scope = getattr(self, "_visualization_observation_scope", None)
+        features = None
+        if scope is not None and scope["batch"] is batch and not self.training:
+            features = scope.pop("features", None)
+        if features is not None and batch_indices is not None:
+            # A smaller/reordered batch can choose different BF16 kernels.
+            # Preserve the old overlay numerics for partial video batches.
+            if list(batch_indices) != list(range(features[0].shape[0])):
+                features = None
+        if features is not None:
+            state_token, code, uv, banks = features
+            if batch_indices is not None:
+                state_token, code, uv = state_token[batch_indices], code[batch_indices], uv[batch_indices]
+                banks = [bank[batch_indices] for bank in banks]
+        else:
+            from lerobot.policies.skill_expert.vsa_top_crop import prepare_top_crop
+            batch, _ = prepare_top_crop(batch, self.config, training=False, crop=self._vsa_top_crop)
+            images, state, code, uv = self._inputs(batch)
+            if batch_indices is not None:
+                images = [image[batch_indices] for image in images]
+                state, code, uv = state[batch_indices], code[batch_indices], uv[batch_indices]
+                if self.config.vlm_termination_start_proprio:
+                    self.model._termination_start_state = self.model._termination_start_state[batch_indices]
+            banks, uv = self.model.observe(images, code, uv, state)
+            state_token, _ = self.model.state_token(state)
+        plan = torch.randn(state_token.shape[0], self.config.bspline_tokens,
+                           self.config.skill_plan_state_dim, device=state_token.device)
         steps = self.model.native_config.num_inference_timesteps
         for index in range(steps):
-            time = torch.full((state.shape[0],),
+            time = torch.full((state_token.shape[0],),
                               int(index / steps * self.model.native_config.num_timestep_buckets),
-                              device=state.device, dtype=torch.long)
+                              device=state_token.device, dtype=torch.long)
             velocity = self.model.plan_velocity(plan, state_token, time, code, uv, banks)
             plan = plan + velocity / steps
         self.model._aux = self.model._camera_memory = None
@@ -331,6 +371,8 @@ class GrootSkillExpertPolicy(SkillExpertPolicy):
         from lerobot.policies.skill_expert.vsa_top_crop import prepare_top_crop
         batch, self._vsa_top_crop = prepare_top_crop(batch, self.config, training=False)
         images, state, code, uv = self._inputs(batch)
+        if not self.training:
+            return self.model.observe_termination(images, code, uv, state).sigmoid()
         self.model.observe(images, code, uv, state)
         logits, _ = self.model.take_vlm_termination_outputs()
         self.model._aux = self.model._camera_memory = None

@@ -124,6 +124,11 @@ def snapshot_settings(cfg, workers):
     for key in ('source_format', 'hf_source', 'recorded_action_space', 'camera_mapping', 'source_dataset', 'target_dataset'):
         if key in cfg:
             frozen[key] = cfg[key]
+    # Conversion children receive this YAML without the parent's --dataset.
+    # Explicit paths alone cannot stop registry.configure() inheriting a live
+    # filtered_from selection such as play_data_noops.
+    if isinstance(cfg.get('droid_dataset'), dict):
+        frozen['droid_dataset'] = cfg['droid_dataset']
     return frozen
 
 

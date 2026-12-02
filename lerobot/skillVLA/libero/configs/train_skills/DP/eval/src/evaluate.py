@@ -4001,6 +4001,7 @@ def _task_consistency_metrics(
         # so an occasional retry/failure mode does not get penalized a second
         # time merely for containing one additional boundary.
         f1_values: list[float] = []
+        nonempty_f1_values: list[float] = []
         empty_pairs = 0
         nonempty_pairs = 0
         for left in range(len(mapped_cuts)):
@@ -4018,10 +4019,24 @@ def _task_consistency_metrics(
                         tolerance_frames=tolerance_frames,
                     )
                 )
+                if counts[left]:
+                    nonempty_f1_values.append(f1_values[-1])
         finite_f1 = np.asarray(f1_values, dtype=np.float64)
         finite_f1 = finite_f1[np.isfinite(finite_f1)]
+        skills = np.asarray(counts, dtype=np.int64) + 1
+        skill_values, skill_frequencies = np.unique(skills, return_counts=True)
         result[name] = {
             "episodes": len(counts),
+            "total_skills": int(np.sum(skills)),
+            "mean_skill_count": float(np.mean(skills)) if counts else float("nan"),
+            "median_skill_count": float(np.median(skills)) if counts else float("nan"),
+            "skill_count_variance": float(np.var(skills)) if counts else float("nan"),
+            "skill_count_std": float(np.std(skills)) if counts else float("nan"),
+            "min_skill_count": int(skills.min()) if counts else 0,
+            "max_skill_count": int(skills.max()) if counts else 0,
+            "modal_skill_count": int(skill_values[np.argmax(skill_frequencies)]) if counts else 0,
+            "modal_skill_count_fraction": float(skill_frequencies.max() / len(skills)) if counts else float("nan"),
+            "no_split_fraction": float(np.mean(skills == 1)) if counts else float("nan"),
             "median_boundary_count": median_count,
             "count_consistency_pm1": count_consistency,
             "count_conditioned_aligned_boundary_f1": (
@@ -4030,8 +4045,82 @@ def _task_consistency_metrics(
             "count_conditioned_alignment_pairs": int(len(finite_f1)),
             "count_conditioned_empty_alignment_pairs": int(empty_pairs),
             "count_conditioned_nonempty_alignment_pairs": int(nonempty_pairs),
+            "nonempty_aligned_boundary_f1": (
+                float(np.mean(nonempty_f1_values)) if nonempty_f1_values else float("nan")
+            ),
         }
     return result
+
+
+def _write_skill_count_comparison(output_dir: Path, task_statistics: dict, *, tolerance_frames: int) -> Path:
+    """Publish paired task statistics next to the synchronized episode report."""
+    import csv
+    task_ids = sorted((key for key in task_statistics if key != "overall"), key=int)
+    columns = ["episodes", "total_skills", "mean_skill_count", "median_skill_count",
+               "skill_count_variance", "skill_count_std", "min_skill_count", "max_skill_count",
+               "modal_skill_count", "modal_skill_count_fraction", "no_split_fraction",
+               "count_consistency_pm1", "nonempty_aligned_boundary_f1",
+               "count_conditioned_nonempty_alignment_pairs"]
+    csv_path = output_dir / "skill_count_comparison.csv"
+    rows = []
+    with csv_path.open("w", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=["task_id", "experiment", *columns])
+        writer.writeheader()
+        for task in task_ids:
+            for name, metrics in task_statistics[task]["experiments"].items():
+                writer.writerow(dict(task_id=task, experiment=name, **{key: metrics[key] for key in columns}))
+                def fmt(key, *, percent=False):
+                    value = metrics[key]
+                    return "—" if not np.isfinite(value) else (f"{value:.1%}" if percent else f"{value:.3f}")
+                rows.append(
+                    f"<tr><td><a href='task_{task}/index.html'>{task}</a></td>"
+                    f"<td>{html.escape(name)}</td><td>{metrics['episodes']}</td>"
+                    f"<td>{metrics['total_skills']}</td><td>{fmt('mean_skill_count')}</td>"
+                    f"<td>{fmt('skill_count_std')}</td><td>{fmt('skill_count_variance')}</td>"
+                    f"<td>{metrics['min_skill_count']}–{metrics['max_skill_count']}</td>"
+                    f"<td>{metrics['modal_skill_count']} ({fmt('modal_skill_count_fraction', percent=True)})</td>"
+                    f"<td>{fmt('no_split_fraction', percent=True)}</td>"
+                    f"<td>{fmt('nonempty_aligned_boundary_f1')}</td>"
+                    f"<td>{metrics['count_conditioned_nonempty_alignment_pairs']}</td></tr>"
+                )
+    summary = []
+    for name, metrics in task_statistics.get("overall", {}).items():
+        summary.append(
+            f"<p><strong>{html.escape(name)}</strong> · {metrics['total_skills']:,} skills · "
+            f"mean/task episode {metrics['mean_skill_count']:.3f} · "
+            f"mean within-task variance {metrics['mean_task_skill_count_variance']:.3f} · "
+            f"no split {metrics['mean_no_split_fraction']:.1%}</p>"
+        )
+    target = output_dir / "power_comparison.html"
+    paired_links = "".join(
+        f"<a href='players/together_task_{task}.html'>Task {task}</a> " for task in task_ids
+    ) if all(name.startswith("power") for name in task_statistics[task_ids[0]]["experiments"]) else ""
+    target.write_text(
+        "<!doctype html><meta charset='utf-8'><title>SBD power comparison</title>"
+        "<style>body{font:15px system-ui;background:#f4f6fa;color:#172033;margin:30px;text-align:center}"
+        "main{max-width:1500px;margin:auto}table{border-collapse:collapse;background:white;width:100%}"
+        "td,th{padding:10px;border-bottom:1px solid #ddd}th{position:sticky;top:0;background:#e6edf8;cursor:pointer}"
+        "a{color:#2459bd}.scroll{overflow:auto}p{line-height:1.6}</style><main>"
+        "<h1>SBD power comparison</h1><p><a href='../index.html'>Synchronized videos / score overlays</a> · "
+        "<a href='skill_count_comparison.csv'>CSV</a> · <a href='consistency_metrics.json'>JSON</a></p>"
+        + "".join(summary)
+        + (f"<details><summary>Task별 나란히 비교 영상</summary><p>{paired_links}</p></details>" if paired_links else "")
+        + "<p>Skills = internal boundaries + 1. Variance is population variance (ddof=0), computed within each task. "
+        "The summary averages task means/variances, not variance pooled across different tasks. "
+        "Mode ties use the smaller count. Low variance alone is insufficient: check no-split frequency. "
+        f"Position F1 below uses only nonempty, equal-count episode pairs, DTW aligned with ±{tolerance_frames}-frame tolerance. "
+        "These measure repeatability, not semantic accuracy. Click a column header to sort.</p>"
+        "<div class='scroll'><table id='stats'><thead><tr>"
+        + "".join(f"<th>{label}</th>" for label in ["Task", "Power", "Episodes", "Total skills", "Mean skills", "Std", "Variance", "Min–max", "Mode (fraction)", "No split", "Aligned F1", "Eligible pairs"])
+        + "</tr></thead><tbody>" + "".join(rows) + "</tbody></table></div></main>"
+        "<script>document.querySelectorAll('th').forEach((h,i)=>h.onclick=()=>{const b=document.querySelector('tbody');"
+        "const rows=[...b.rows];h.asc=!h.asc;rows.sort((a,b)=>{const x=a.cells[i].textContent,y=b.cells[i].textContent;"
+        "const n=parseFloat(x),m=parseFloat(y);return(h.asc?1:-1)*(Number.isFinite(n)&&Number.isFinite(m)?n-m:x.localeCompare(y))});"
+        "rows.forEach(r=>b.appendChild(r))});</script>", encoding="utf-8")
+    if set(task_statistics[task_ids[0]]["experiments"]) == {"power2", "power1"}:
+        from power_analysis import write_analysis
+        write_analysis(output_dir, output_dir / "power_analysis.html", video_prefix="players/")
+    return target
 
 
 def _merge_nearby_positions(values: np.ndarray, tolerance_frames: int) -> np.ndarray:
@@ -4443,6 +4532,10 @@ def _plot_task_consistency_summary(
             else float("nan")
         )
         task_statistics.setdefault("overall", {})[name] = {
+            "total_skills": sum(task_statistics[str(task_id)]["experiments"][name]["total_skills"] for task_id in task_ids),
+            "mean_skill_count": float(np.mean([task_statistics[str(task_id)]["experiments"][name]["mean_skill_count"] for task_id in task_ids])),
+            "mean_task_skill_count_variance": float(np.mean([task_statistics[str(task_id)]["experiments"][name]["skill_count_variance"] for task_id in task_ids])),
+            "mean_no_split_fraction": float(np.mean([task_statistics[str(task_id)]["experiments"][name]["no_split_fraction"] for task_id in task_ids])),
             "mean_count_consistency_pm1": count_value,
             "mean_count_conditioned_aligned_boundary_f1": position_value,
             "pair_weighted_count_conditioned_aligned_boundary_f1": (
@@ -4477,6 +4570,11 @@ def _plot_task_consistency_summary(
         json.dumps(
             {
                 "definition": {
+                    "skill_count": "internal boundary count + 1, including both endpoint segments",
+                    "skill_count_variance": "within-task population variance (ddof=0); overall averages task variances",
+                    "modal_skill_count_fraction": "fraction with the most frequent skill count; smaller count breaks ties",
+                    "no_split_fraction": "fraction with no internal boundaries (one skill)",
+                    "nonempty_aligned_boundary_f1": "equal-count aligned F1 excluding pairs with zero boundaries",
                     "count_consistency_pm1": (
                         "fraction of episodes within one boundary of the task median"
                     ),
@@ -5762,8 +5860,14 @@ def _render_task_split_reports(
                 tolerance_frames=consistency_tolerance_frames,
                 previous_boundaries=previous_cuts or None,
             )
+            _write_skill_count_comparison(
+                output_dir, json.loads(json_path.read_text())["tasks"],
+                tolerance_frames=consistency_tolerance_frames,
+            )
             consistency_panel = (
                 "<section class='metrics'><h2>Task-wise segmentation consistency</h2>"
+                "<p><a href='power_comparison.html'><strong>Skill count / variance / no-split comparison</strong></a> · "
+                "<a href='skill_count_comparison.csv'>Download CSV</a></p>"
                 "<p>Count consistency permits one extra/missing boundary so occasional "
                 "retry behavior is not over-penalized. Position consistency compares "
                 "only episode pairs with the same boundary count, using one-to-one "
@@ -5798,6 +5902,8 @@ def _render_task_split_reports(
                 "Raw consensus metric values (JSON)</a></p></section>"
             )
         except Exception as exc:  # noqa: BLE001
+            if len(experiments) > 1 and all(str(item["name"]).startswith("power") for item in experiments):
+                raise RuntimeError("Power comparison requires successful task consistency metrics") from exc
             print(f"[warn] consistency metric report failed: {exc}", flush=True)
             consistency_panel = (
                 "<section class='metrics'><h2>Task-wise segmentation consistency</h2>"
@@ -6102,7 +6208,20 @@ def render_cached_report(settings: dict) -> Path:
     gripper_indices = manifest.get("action", {}).get("gripper_indices", [])
     previous_cuts, gripper_events = _report_references(Path(settings["skillset_dir"]), episode_ids, manifest)
     dataset_dir = _portable_path(str(manifest["dataset_dir"]), "dataset_filtered")
-    if bool(settings.get("split_report_by_task", False)):
+    if bool(settings.get("report_video_only", False)):
+        if not settings.get("split_report_by_task"):
+            raise ValueError("Video-only recovery requires a completed task-split report")
+        required = [output_dir / "index.html"]
+        required.extend(output_dir / f"task_{task}/index.html" for task in task_groups)
+        if settings.get("report_consistency_metrics"):
+            required.extend(output_dir / name for name in (
+                "consistency_metrics.json", "power_comparison.html", "skill_count_comparison.csv"))
+        missing = [str(path) for path in required if not path.is_file()]
+        if missing:
+            raise FileNotFoundError(f"Video-only recovery requires finished plots/statistics: {missing}")
+        report = output_dir / "index.html"
+        print("Reusing finished plots/statistics; rebuilding video pages only", flush=True)
+    elif bool(settings.get("split_report_by_task", False)):
         report = _render_task_split_reports(
             output_dir=output_dir,
             dataset_dir=dataset_dir,

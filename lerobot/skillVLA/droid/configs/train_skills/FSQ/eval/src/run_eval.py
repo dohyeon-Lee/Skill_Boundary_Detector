@@ -70,9 +70,9 @@ def _evaluate(plan):
         raise RuntimeError('CUDA requested but unavailable; refusing CPU fallback')
     torch.set_num_threads(min(plan['cpus'], 8))
     shared = ROOT / 'lerobot/skillVLA/libero/configs/train_skills'
-    sys.path[:0] = [str(shared / 'FSQ/src'), str(shared / 'skill_eval/fsq_codebook/src')]
+    sys.path[:0] = [str(shared / 'FSQ/src'), str(shared / 'FSQ/eval/src')]
     encoder = module(ROOT / 'lerobot/skillVLA/libero/configs/train_skillVLA/build_data/src/encode_FSQ_skills.py', 'droid_fsq_encoder')
-    replay = module(shared / 'skill_eval/fsq_codebook/src/evaluate.py', 'droid_fsq_replay')
+    replay = module(shared / 'FSQ/eval/src/evaluate.py', 'droid_fsq_replay')
     pose = runpy.run_path(str(CONFIGS / 'src/fsq_action_data.py'))
     from FSQ import load_fsq_encoder
     from action_representation import prepare_fsq_actions
@@ -95,14 +95,15 @@ def _evaluate(plan):
         key = (row['dataset_dir'], row['skillset'], row['action_space'], tuple(row['episode_ids'] or []))
         if key not in data_cache:
             skills = Path(row['skillset']) / 'skills'
-            if row['action_space'] == 'delta_pose':
-                values = pose['load_pose_skills'](skills, row['dataset_dir'], episode_ids=row['episode_ids'])
+            if pose['pose_source'](row['action_space']):
+                values = pose['load_pose_skills'](skills, row['dataset_dir'], episode_ids=row['episode_ids'],
+                    action_space=row['action_space'], fk_review=row.get('fk_review'))
             else:
                 values = load_skill_files(skills, episode_ids=row['episode_ids'])
             data_cache[key] = values
         segments, states, actions, metadata = data_cache[key]
         model, cfg = load_fsq_encoder(row['model_path'], plan['device'])
-        expected_action = 'delta_pose' if row['action_space'] == 'delta_pose' else 'dataset'
+        expected_action = 'delta_pose' if pose['pose_source'](row['action_space']) else 'dataset'
         if (cfg.action_space != expected_action or cfg.action_dim != (7 if expected_action == 'delta_pose' else 8)
                 or list(cfg.fsq_levels) != row['levels']):
             raise ValueError('Checkpoint architecture/action space differs from its DROID training contract')
@@ -124,6 +125,10 @@ def _evaluate(plan):
                 if len(cached['tokens']) != len(metadata):
                     raise ValueError('Cached latent count differs from the selected training skills')
             guard.mark_ready()
+        continuous = module(Path(__file__).with_name('continuous_latents.py'), 'droid_continuous_latents')
+        source = ([prepare_fsq_actions(a, s, 'delta_pose', [6]) for a, s in zip(actions, states, strict=True)]
+                  if expected_action == 'delta_pose' else actions)
+        continuous.ensure(row, model, source, encoder, plan['device'])
         if plan['boundary_jitter_sweep'] and not sweep.is_file():
             args = encoder.Args(skills_dir=str(Path(row['skillset']) / 'skills'), device=plan['device'], encode_batch_size=128)
             with torch.inference_mode():
@@ -179,6 +184,8 @@ def _evaluate(plan):
     collections = list(dict.fromkeys(collections))
     if len(collections) > 1:
         replay.maybe_build_compare(collections, output_dir=Path(plan['output']) / 'compare')
+    diagnostics = module(Path(__file__).with_name('comparison_metrics.py'), 'droid_fsq_comparison_metrics')
+    diagnostics.build_report(plan)
     print('DONE -> ' + plan['output'], flush=True)
 
 

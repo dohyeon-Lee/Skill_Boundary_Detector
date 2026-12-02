@@ -8,12 +8,12 @@ train_skills/
 ├── DP/                         # diffusion policy training
 │   └── eval/                   # standalone SBD partial builds, cached CPU reports and comparisons
 ├── FSQ/
-│   └── src/                    # FSQ.py, train_FSQ.py, RGB/DINO caches, skills_bundle.py
+│   ├── src/                    # FSQ.py, train_FSQ.py, RGB/DINO caches, skills_bundle.py
+│   └── eval/                   # eval_config.yaml, submit_eval.sh, replay and motion analysis
 ├── build_data/
 │   └── src/                    # segmentation and skill dataset builders
 ├── skill_eval/
 │   ├── src/                    # shared skill galleries and boundary rendering
-│   ├── fsq_codebook/src/       # codebook analysis, decoder_eval, DINO patch inspection
 │   └── eef_projection/src/
 └── src/                        # shared configuration resolver
 ```

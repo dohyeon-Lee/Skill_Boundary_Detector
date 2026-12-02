@@ -29,7 +29,8 @@ SHARED = TREE / 'libero/configs'
 SSH_OPTIONS = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=12',
                '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3']
 CODE_SUFFIXES = {'.py', '.sh', '.sbatch', '.yaml', '.yml', '.json', '.toml',
-                 '.md', '.txt', '.cfg', '.ini', '.xml', '.urdf', '.obj', '.stl', '.mjcf', '.csv'}
+                 '.md', '.txt', '.cfg', '.ini', '.xml', '.urdf', '.obj', '.stl', '.mjcf', '.csv',
+                 '.js', '.css', '.html'}
 SKIP_PARTS = {'.git', '.venv', '__pycache__', '.cache', '.config_snapshots', '.hf_configs',
               'checkpoints', 'partial_build', 'logs', 'logs_train', 'wandb', 'outputs',
               'outputs_filtered', 'outputs_ABC', 'outputs_DROID', 'dataset', 'dataset_filtered',
@@ -110,7 +111,11 @@ def config_and_resolver(script, args, env, root=ROOT):
         resolver = parent / 'src/visualized_dataset_config.py'
     elif '/train_skillVLA/' in rel:
         common = root / SHARED / 'train_skillVLA'
-        if '/eval/' in rel and script.name == 'submit_eval.sh':
+        if family == 'libero' and script.name == 'visualize_sbd.sh':
+            default = 'newtask_ft_common_config.yaml'
+            resolver = parent / 'src/visualize_sbd.py'
+            extra = [arg for arg in args if arg in {'--target', '--selected-episodes', '--compare-builds', '--all-episodes'}]
+        elif '/eval/' in rel and script.name == 'submit_eval.sh':
             if family in {'libero', 'mimicgen'}:
                 variable = 'STAGE1_EVAL_CONFIG'
                 default = 'ft_eval_config.yaml' if '/FT/' in rel else 'pt_eval_config.yaml'
@@ -121,9 +126,6 @@ def config_and_resolver(script, args, env, root=ROOT):
         elif '/FT/eval/' in rel and script.name == 'submit_pred_eval.sh':
             variable, default = 'FT_PRED_EVAL_CONFIG', 'ft_pred_eval_config.yaml'
             resolver = common / 'FT/eval/src/ft_pred_eval_config.py'
-        elif '/FT/Terminator/' in rel:
-            variable, default = 'SKILL_TERMINATOR_CONFIG', 'terminator_ft_config.yaml'
-            resolver = common / 'FT/Terminator/src/config.py'
         elif '/FT/VSA/' in rel:
             variable, default = 'NEWTASK_FT_VSA_CONFIG', 'vsa_ft_config.yaml'
             resolver = common / 'FT/VSA/src/newtask_ft_vsa_config.py'
@@ -151,8 +153,9 @@ def config_and_resolver(script, args, env, root=ROOT):
             resolver = common / ('DP/src/train_dp_config.py' if family == 'abc' else 'src/train_skills_config.py')
             extra = [] if family == 'abc' else ['--stage', 'dp']
         elif '/FSQ/eval/' in rel:
-            variable, default = 'ABC_FSQ_EVAL_CONFIG', 'eval_config.yaml'
-            resolver = root / SHARED / 'train_skills/skill_eval/fsq_codebook/src/config.py'
+            variable = 'ABC_FSQ_EVAL_CONFIG' if family == 'abc' else 'LIBERO_FSQ_EVAL_CONFIG'
+            default = 'eval_config.yaml'
+            resolver = root / SHARED / 'train_skills/FSQ/eval/src/config.py'
         elif '/FSQ/' in rel and script.name == 'submit_train_fsq.sh':
             variable = 'ABC_FSQ_CONFIG' if family == 'abc' else 'TRAIN_SKILLS_CONFIG'
             default, resolver = 'fsq_config.yaml', common / 'src/train_skills_config.py'
@@ -202,7 +205,7 @@ def config_and_resolver(script, args, env, root=ROOT):
             resolver = parent / 'src/config.py'
         elif '/train_skills/FSQ/eval/' in rel:
             variable, default = 'MIMICGEN_FSQ_EVAL_CONFIG', 'eval_config.yaml'
-            resolver = shared_skills / 'skill_eval/fsq_codebook/src/config.py'
+            resolver = shared_skills / 'FSQ/eval/src/config.py'
         elif '/train_skills/' in rel:
             variable = 'TRAIN_SKILLS_CONFIG'
             resolver = shared_skills / 'src/train_skills_config.py'
@@ -369,8 +372,29 @@ def input_paths(settings, root=ROOT):
                     part in relative.parts for part in ('initial_state_banks', 'references')):
                 paths.add(p)
     walk(settings)
+    # FSQ training selects one immutable skillset. Reusing an existing parent
+    # FSQ_inputs directory does not prove that this newly built child exists.
+    # Transfer/probe the selected artifact itself rather than every SBD variant.
+    if settings.get('fsq_output_dir') and settings.get('skillset_dir'):
+        skillset = Path(settings['skillset_dir'])
+        if skillset.is_dir():
+            paths = {p for p in paths if p == skillset or not skillset.is_relative_to(p)}
+            paths.add(skillset)
+    # Suite IDs denote exact scenes, not the repeated language IDs. The DP
+    # resolver rebuilds this selection remotely and needs the same source map.
+    payload = settings.get('dp_ablation_settings_json')
+    if isinstance(payload, str):
+        payload = json.loads(payload)
+    if isinstance(payload, dict) and payload.get('analysis_domain') == 'libero' and payload.get('task_id_space') == 'suite':
+        dataset = Path(payload['source_manifest']['dataset_dir'])
+        scene_map = dataset.parent / 'skillvla_dataset' / dataset.name / 'eval_init_states.npz'
+        if not scene_map.is_file():
+            raise FileNotFoundError('Scene-exact LIBERO DP evaluation requires: ' + str(scene_map))
+        paths.add(scene_map)
     # Dataset contracts often validate provenance adjacent to skillvla/.
     for path in tuple(paths):
+        if path.name == 'action_probe_pca.npz' and (path.parent / 'skillset_manifest.json').is_file():
+            paths.add(path.parent / 'skillset_manifest.json')
         if path.is_file() and path.suffix == '.pt' and (path.parent / 'fsq_meta.json').is_file():
             paths.add(path.parent / 'fsq_meta.json')
         if path.name == 'skillvla' and path.is_dir():
@@ -423,6 +447,11 @@ def dataset_input_files(inputs, root=ROOT):
 def portable(value, root, destination, profile, key=''):
     if isinstance(value, dict):
         out = {k: portable(v, root, destination, profile, k) for k, v in value.items()}
+        if value.get('checkpoint_archive') and 'keep_checkpoints' in value:
+            # Archive pruning is only valid after a verified cross-server copy.
+            # Disabling the archive on its own destination also disables that
+            # pruning; the source-side collector still retrieves checkpoints.
+            out['keep_checkpoints'] = -1
         for name in ('train_partition', 'train_qos', 'train_nodelist', 'train_exclude_nodes',
                      'cpu_partition', 'cpu_qos', 'cpu_account', 'cpu_exclude_nodes'):
             if name in out:
@@ -605,6 +634,20 @@ def transfer(host, source, destination, directory=False, missing_only=False):
 
 def freeze(root, destination, profile, selected, config, extra_files, settings=None):
     files = code_files(root) | set(extra_files)
+    if settings and settings.get('baseline') in {'groot', 'molmoact2'}:
+        # These isolated runtimes are nested, git-ignored repositories. The
+        # outer checkout's git ls-files does not include their native package.
+        # Freeze its complete source instead of reusing a partial remote tree.
+        source = Path(settings['model_source']) / 'src'
+        source.relative_to(root)
+        if not (source / 'lerobot/__init__.py').is_file():
+            raise FileNotFoundError('Incomplete baseline runtime source: ' + str(source))
+        for path in source.rglob('*'):
+            relative = path.relative_to(source)
+            if any(part in SKIP_PARTS or part.startswith('.') for part in relative.parts):
+                continue
+            if path.is_file() and not path.is_symlink() and path.suffix in CODE_SUFFIXES:
+                files.add(path.relative_to(root))
     if config:
         try:
             files.add(config.relative_to(root))
@@ -675,7 +718,7 @@ def freeze(root, destination, profile, selected, config, extra_files, settings=N
 
 def evaluation_spec(script, settings, root):
     """Record only this evaluation's output, never the entire outputs tree."""
-    if '/eval/' not in script.as_posix():
+    if '/eval/' not in script.as_posix() and script.name != 'visualize_sbd.sh':
         return None
     output = next((settings.get(k) for k in ('eval_out_dir', 'eval_output_dir', 'output_dir',
                                              'abc_eval_output_dir', 'dp_ablation_output_dir')
@@ -847,8 +890,9 @@ def launch(script, args, root=ROOT, env=None):
         if not isinstance(protected, list) or any(type(n) is not int or n < 0 for n in protected):
             raise ValueError('protect_checkpoints must be a list of non-negative integers')
         manifest['training'] = {'checkpoint_sync': True, 'protected': protected,
-                                'label': settings.get('run_name', '')}
-        for key in ('dp_steps', 'steps', 'fsq_num_epochs'):
+                                'label': settings.get('run_name') or settings.get('fsq_run_name', '')}
+        training_limits = ('fsq_num_epochs',) if script.name == 'submit_train_fsq.sh' else ('dp_steps', 'steps', 'fsq_num_epochs')
+        for key in training_limits:
             if settings.get(key):
                 manifest['training']['total'] = int(settings[key])
                 manifest['training']['unit'] = 'epoch' if key == 'fsq_num_epochs' else 'step'

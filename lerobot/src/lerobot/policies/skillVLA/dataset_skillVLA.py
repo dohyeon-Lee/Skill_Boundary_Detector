@@ -384,6 +384,9 @@ class SkillVLADataset(LeRobotDataset):
         self._residual_action_horizon = int(kwargs.pop("residual_action_horizon", 0))
         self._bspline_skill_state_tokens = int(kwargs.pop("bspline_skill_state_tokens", 0))
         self._bspline_gripper_action = bool(kwargs.pop("bspline_gripper_action", False))
+        self._bspline_trajectory = str(kwargs.pop("bspline_trajectory", ""))
+        if self._bspline_trajectory not in {'', 'eef_pose', 'eef_pose_gripper_action', 'joint_proprio'}:
+            raise ValueError('Unsupported Bspline trajectory representation')
         if self._bspline_skill_state_tokens < 0 or self._bspline_skill_state_tokens == 1:
             raise ValueError("bspline_skill_state_tokens must be 0 (disabled) or >=2.")
         self._bspline_target_cache = {}
@@ -503,12 +506,19 @@ class SkillVLADataset(LeRobotDataset):
         kwargs["episodes"] = sorted(valid) if requested is None else [e for e in requested if e in valid]
         super().__init__(*args, **kwargs)
         info = self.meta.info
+        if self._bspline_trajectory and info.get('environment_type') != 'droid':
+            raise ValueError('Explicit Bspline trajectory selection requires a DROID dataset')
+        if self._bspline_trajectory and self._bspline_gripper_action != (
+                self._bspline_trajectory == 'eef_pose_gripper_action'):
+            raise ValueError('Bspline trajectory and gripper command selection disagree')
         self._droid_start_proprio_cache = None
         if info.get('environment_type') == 'droid':
             # The VLM sees joint proprio, while raw skill-start XYZ/rotation
             # and all spatial losses use EEF pose. Never normalize EEF with joint stats.
             primary = self.hf_dataset.select_columns(['observation.state']).with_format('numpy')[:]['observation.state']
             self._droid_start_proprio_cache = np.asarray(primary, dtype=np.float32)
+            if self._droid_start_proprio_cache.ndim != 2 or self._droid_start_proprio_cache.shape[1] != 8:
+                raise ValueError('DROID skill-start proprio must contain measured joint7 + gripper state')
         self._canonical_skill_action_max_length = int(
             info.get("skill_observed_max_length", 0)
             if canonical_max_length_override is None
@@ -778,14 +788,20 @@ class SkillVLADataset(LeRobotDataset):
             indices = range(start, start + skill_length)
             mapping = self.reader._absolute_to_relative_idx
             indices = list(indices) if mapping is None else [mapping[index] for index in indices]
-            selected = self._chunk_end_state_cache[indices].numpy()
+            joint = getattr(self, '_bspline_trajectory', '') == 'joint_proprio'
+            selected = (self._droid_start_proprio_cache[indices] if joint
+                        else self._chunk_end_state_cache[indices].numpy())
+            eef_state = getattr(self, '_bspline_trajectory', '') == 'eef_pose'
+            if eef_state:
+                selected = np.concatenate((selected, self._droid_start_proprio_cache[indices, 7:8]), axis=-1)
             if getattr(self, "_bspline_gripper_action", False):
                 target = resample_skill_with_gripper_action(
                     selected, self._bspline_gripper_action_cache[indices].numpy(),
                     self._bspline_skill_state_tokens,
                 )
             else:
-                target = resample_skill_proprio(selected, self._bspline_skill_state_tokens)
+                target = resample_skill_proprio(selected, self._bspline_skill_state_tokens,
+                    **({'gripper_axes': (7,) if joint else (6,)} if joint or eef_state else {}))
             self._bspline_target_cache[key] = torch.from_numpy(target)
         return self._bspline_target_cache[key].clone()
 
@@ -1511,7 +1527,15 @@ class SkillVLADataset(LeRobotDataset):
             )
             offset = -magnitude if direction == "early_start" else magnitude
             start_frame, observed_offset = causal_skill_start(int(starts[rank]), offset, frame, frame + 1)
-            state = self._iss.state(episode, rank, self._iss.pmax + observed_offset, int(starts[rank]))
+            if getattr(self, '_droid_start_proprio_cache', None) is not None:
+                absolute = _scalar(self.meta.episodes[episode]['dataset_from_index']) + start_frame
+                mapping = self.reader._absolute_to_relative_idx
+                relative = absolute if mapping is None else mapping[absolute]
+                state = self._droid_start_proprio_cache[relative]
+            else:
+                state = self._iss.state(episode, rank, self._iss.pmax + observed_offset, int(starts[rank]))
+            if np.asarray(state).shape != (8,):
+                raise ValueError('Termination start proprio must contain 8 measured state values')
             values[slot] = torch.as_tensor(state, dtype=torch.float32)
             frames[slot] = start_frame
         item[PAST_START_STATE], item[PAST_START_FRAME] = values, frames

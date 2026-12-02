@@ -84,6 +84,52 @@ def install_retention(native, settings) -> None:
     native.update_last_checkpoint = update_last
 
 
+def selected_episode_stats(root, episodes, grounding):
+    """Exact FT state/action statistics from only the selected raw recordings."""
+    import numpy as np
+    import pandas as pd
+    from lerobot.datasets.proprio_grounding import global_exact_stats
+
+    columns = ["episode_index", "frame_index", "observation.state", "action"]
+    frames = pd.concat([pd.read_parquet(file, columns=columns)
+                        for file in sorted((Path(root) / "data").rglob("*.parquet"))],
+                       ignore_index=True)
+    frames = frames[frames.episode_index.isin(episodes)].sort_values(["episode_index", "frame_index"])
+    if sorted(frames.episode_index.unique()) != sorted(episodes):
+        raise ValueError("Missing selected episodes while computing pi05 FT normalization")
+    states = np.stack(frames["observation.state"].to_numpy()).astype(np.float64)
+    if grounding == "episode_start_xyz":
+        indices = frames.episode_index.to_numpy()
+        for episode in episodes:
+            mask = indices == episode
+            states[mask, :3] -= states[mask, :3][0].astype(np.float32).astype(np.float64)
+    elif grounding != "none":
+        raise ValueError(f"Unsupported pi05 grounding: {grounding}")
+    return {"observation.state": global_exact_stats(states),
+            "action": global_exact_stats(np.stack(frames.action.to_numpy()))}
+
+
+def install_episode_normalization(native, settings):
+    """Opt-in parallel recipes must not use unselected FT episodes' quantiles."""
+    episodes = json.loads(settings.get("ft_dataset_episodes", "null"))
+    if episodes is None:
+        return
+    original = native.make_dataset
+
+    def make_dataset(cfg):
+        # Resume retains its saved processors; PT-stat mode retains PT statistics.
+        dataset = original(cfg)
+        if not cfg.resume and settings["ft_normalization_stats"] == "ft":
+            from copy import deepcopy
+            stats = selected_episode_stats(settings["ft_dataset_dir"], episodes,
+                                           settings["ft_proprio_grounding"])
+            dataset.meta.stats = {**deepcopy(dataset.meta.stats), **stats}
+            logging.info("PI05 FT normalization: exact statistics from %d selected episodes", len(episodes))
+        return dataset
+
+    native.make_dataset = make_dataset
+
+
 def main() -> None:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "PT/src"))
     from train_pi05_config import build_settings, load_config
@@ -92,6 +138,7 @@ def main() -> None:
     config_path = Path(os.environ.get("TRAIN_PI05_CONFIG", Path(__file__).resolve().parents[1] / "pi05_FT_config.yaml"))
     settings = build_settings(load_config(config_path))
     install_retention(native, settings)
+    install_episode_normalization(native, settings)
     native.main()
 
 

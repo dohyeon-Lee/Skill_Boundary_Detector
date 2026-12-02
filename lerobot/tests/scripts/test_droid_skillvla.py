@@ -17,7 +17,7 @@ ROOT = CONFIGS.parents[3]
 SHARED = CONFIGS.parents[1] / 'libero/configs'
 
 
-@pytest.mark.parametrize('mode', ['joint_velocity', 'delta_pose'])
+@pytest.mark.parametrize('mode', ['joint_velocity', 'delta_pose', 'delta_pose_target', 'delta_pose_actual'])
 def test_fsq_build_preserves_controller_and_uses_real_eef_geometry(evaluated_models, mode):
     cfg, dataset, skillset = evaluated_models
     checkpoint = Path(cfg['outputs_root']) / 'FSQ' / ('tiny_' + mode) / 'FSQ_epoch0001.pt'
@@ -139,6 +139,76 @@ def test_droid_pose6_gripper_target_and_quantiles():
     config = SimpleNamespace(bspline_gripper_action=True, bspline_gripper_action_range=[0., 1.],
         chunk_end_state_q01=[-2.]*6, chunk_end_state_q99=[2.]*6)
     assert property_fn(config) == ([-2.]*6+[0.], [2.]*6+[1.])
+
+
+@pytest.mark.parametrize('trajectory', ['eef_pose', 'eef_pose_gripper_action', 'joint_proprio'])
+def test_droid_selectable_plan_keeps_term_joint8_and_spatial_eef6(evaluated_models, trajectory):
+    cfg, source, _ = evaluated_models
+    checkpoint = Path(cfg['outputs_root'])/'FSQ/tiny_delta_pose_actual/FSQ_epoch0001.pt'
+    output = BUILD['build'](BUILD['settings'](dict(cfg, fsq_checkpoint=str(checkpoint),
+        output_name='selected_' + trajectory)), device='cpu')
+    from lerobot.policies.skillVLA.dataset_skillVLA import (
+        SkillVLADataset, SKILL_BSPLINE_STATES, SKILL_CHUNK_END_STATE,
+        SKILL_START_PROPRIO, SKILL_START_STATE, SKILL_START_FRAME,
+    )
+    from lerobot.policies.skillVLA.vlm_termination_supervision import (
+        PAST_START_STATE, PAST_START_FRAME, PAST_VALID,
+    )
+    from lerobot.policies.skillVLA.proprio_spline import resample_skill_proprio, resample_skill_with_gripper_action
+    training = SkillVLADataset('droid/test', root=output/'skillvla', episodes=[1],
+        video_backend='pyav', delta_timestamps={'action': [i/15 for i in range(15)]},
+        include_predictor_start_inputs=True, bspline_skill_state_tokens=30,
+        bspline_gripper_action=trajectory == 'eef_pose_gripper_action',
+        bspline_trajectory=trajectory, include_chunk_end_state_target=True,
+        chunk_end_state_horizon=15, include_skill_end_xyz_target=True,
+        include_chunk_end_patch_target=True, vlm_termination_enabled=True,
+        vlm_termination_start_proprio=True, jitter_pmax=0)
+    item = training[1]
+    assert item[SKILL_START_PROPRIO].shape == (8,)
+    assert item[SKILL_START_STATE].shape == (6,)
+    assert item[SKILL_CHUNK_END_STATE].shape == (6,)
+    assert item[SKILL_BSPLINE_STATES].shape == (30, 8 if trajectory == 'joint_proprio' else 7)
+    rows = pd.read_parquet(next(p for p in (source/'data').rglob('*.parquet')
+        if int(pd.read_parquet(p)['episode_index'].iloc[0]) == 1))
+    start = int(item[SKILL_START_FRAME])
+    np.testing.assert_array_equal(item[SKILL_START_PROPRIO], np.stack(rows['observation.state'])[start])
+    # The same existing build supports both choices, without changing EEF/UV.
+    frame_start, length = 0, 3
+    actual = training._bspline_skill_states(episode_index=1, skill_start_frame=frame_start, skill_length=length)
+    if trajectory == 'joint_proprio':
+        expected = resample_skill_proprio(np.stack(rows['observation.state'])[:length], 30, gripper_axes=(7,))
+    elif trajectory == 'eef_pose':
+        measured = np.concatenate((np.stack(rows['observation.states.ee_state'])[:length],
+            np.stack(rows['observation.state'])[:length, 7:8]), axis=-1)
+        expected = resample_skill_proprio(measured, 30, gripper_axes=(6,))
+    else:
+        expected = resample_skill_with_gripper_action(np.stack(rows['observation.states.ee_state'])[:length],
+            np.stack(rows['action'])[:length, 7], 30)
+    np.testing.assert_allclose(actual, expected)
+    # A previously ended skill must read joints at its own causal start, not ISS pose6.
+    extra = {}
+    training._add_vlm_termination_starts(extra, 1, 4, [0, -1], [0, 3], [3, 3])
+    assert extra[PAST_START_FRAME][0] == 0
+    np.testing.assert_array_equal(extra[PAST_START_STATE][0], np.stack(rows['observation.state'])[0])
+    from lerobot.configs.types import FeatureType, NormalizationMode, PolicyFeature
+    from lerobot.policies.skill_expert.processor_skill_expert import SkillExpertNormalizerProcessorStep
+    from lerobot.policies.skillVLA.dataset_skillVLA import SKILL_START_STATE_NORMALIZED
+    from lerobot.policies.skillVLA.vlm_termination_supervision import PAST_START_STATE_NORMALIZED
+    from lerobot.types import TransitionKey
+    step = SkillExpertNormalizerProcessorStep(
+        features={'observation.state': PolicyFeature(type=FeatureType.STATE, shape=(8,))},
+        norm_map={FeatureType.STATE: NormalizationMode.QUANTILES}, stats=training.meta.stats)
+    complementary = {SKILL_START_STATE: item[SKILL_START_STATE], SKILL_START_PROPRIO: item[SKILL_START_PROPRIO],
+                     PAST_START_STATE: extra[PAST_START_STATE]}
+    normalized = step({TransitionKey.OBSERVATION: {'observation.state': item['observation.state']},
+                       TransitionKey.COMPLEMENTARY_DATA: complementary})[TransitionKey.COMPLEMENTARY_DATA]
+    stats = training.meta.stats['observation.state']
+    low, high = np.asarray(stats['q01']), np.asarray(stats['q99'])
+    scale = np.where(high == low, step.eps, high-low)
+    np.testing.assert_allclose(normalized[SKILL_START_STATE_NORMALIZED],
+        2*(item[SKILL_START_PROPRIO].numpy()-low)/scale-1, atol=1e-5)
+    np.testing.assert_allclose(normalized[PAST_START_STATE_NORMALIZED][0],
+        2*(extra[PAST_START_STATE][0].numpy()-low)/scale-1, atol=1e-5)
 
 
 def test_resubmitting_frozen_component_preserves_shared_yaml(tmp_path):

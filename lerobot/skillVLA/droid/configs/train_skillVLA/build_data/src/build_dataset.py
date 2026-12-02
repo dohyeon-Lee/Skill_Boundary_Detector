@@ -162,10 +162,11 @@ def _build(plan, device, guard):
     latents_path = work / 'skill_latents.npz'
     if not latents_path.is_file():
         print(f'Loading FSQ {plan["model_path"]}; source skills={plan["skillset"]}', flush=True)
-        if plan['action_space'] == 'delta_pose':
+        if FSQ_PLAN['TRAIN']['FSQ_ACTION']['pose_source'](plan['action_space']):
             adapter = runpy.run_path(str(CONFIGS / 'src/fsq_action_data.py'))
             _, states, actions, metadata = adapter['load_pose_skills'](
-                Path(plan['skillset']) / 'skills', source, episode_ids=plan['episode_ids'])
+                Path(plan['skillset']) / 'skills', source, episode_ids=plan['episode_ids'],
+                action_space=plan['action_space'], fk_review=plan.get('fk_review'))
             trajectories = [prepare_fsq_actions(a, s, 'delta_pose', [6]) for a, s in zip(actions, states, strict=True)]
         else:
             _, states, trajectories, metadata = load_skill_files(
@@ -173,7 +174,7 @@ def _build(plan, device, guard):
         if not metadata:
             raise ValueError('No selected DROID skills')
         model, cfg = load_fsq_encoder(plan['model_path'], device)
-        expected_mode = 'delta_pose' if plan['action_space'] == 'delta_pose' else 'dataset'
+        expected_mode = 'delta_pose' if FSQ_PLAN['TRAIN']['FSQ_ACTION']['pose_source'](plan['action_space']) else 'dataset'
         if (cfg.action_space != expected_mode or list(cfg.fsq_levels) != plan['levels']
                 or cfg.action_dim != (7 if expected_mode == 'delta_pose' else 8)):
             raise ValueError('FSQ weights and saved action/level contract disagree')

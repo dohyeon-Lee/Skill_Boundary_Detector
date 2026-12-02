@@ -2917,40 +2917,47 @@ class Stage1OraclePolicy(PreTrainedPolicy):
                 )
             self._apply_oracle_mode_latent(action_batch, device)
             from lerobot.policies.skill_expert.bottleneck_video import capture_bottleneck, decode_auxiliaries
-            with capture_bottleneck(getattr(self.policy, "model", None), self._capture_vsa_top_inputs) as aux:
-                chunk = self.policy.predict_action_chunk(action_batch)
-            if getattr(self, "gripper_signal_enabled", False):
-                self._pending_gripper_chunks.append({
-                    "start_step": int(self._episode_step), "actions": chunk.detach().clone(),
-                })
-            if aux is not None:
-                decoded = decode_auxiliaries(aux["outputs"], self.policy.config, self.get_grounding_offset())
-                crop = getattr(self.policy, "_vsa_top_crop", None)
-                if crop is not None:
-                    from lerobot.policies.skill_expert.vsa_top_crop import map_uv
+            reuse_observation = getattr(self.policy, "reuse_observation_for_visualization", None)
+            visualization_scope = (
+                reuse_observation(action_batch)
+                if callable(reuse_observation) and getattr(self, "_capture_diagnostic_fullskill", False)
+                else nullcontext()
+            )
+            with visualization_scope:
+                with capture_bottleneck(getattr(self.policy, "model", None), self._capture_vsa_top_inputs) as aux:
+                    chunk = self.policy.predict_action_chunk(action_batch)
+                if getattr(self, "gripper_signal_enabled", False):
+                    self._pending_gripper_chunks.append({
+                        "start_step": int(self._episode_step), "actions": chunk.detach().clone(),
+                    })
+                if aux is not None:
+                    decoded = decode_auxiliaries(aux["outputs"], self.policy.config, self.get_grounding_offset())
+                    crop = getattr(self.policy, "_vsa_top_crop", None)
+                    if crop is not None:
+                        from lerobot.policies.skill_expert.vsa_top_crop import map_uv
 
-                    # Videos display the original camera. XYZ and wrist boxes
-                    # already use that convention; restore only Top UV boxes.
-                    for values in decoded.values():
-                        if "top_patch_box_uv" in values:
-                            boxes = values["top_patch_box_uv"]
-                            values["top_patch_box_uv"] = map_uv(
-                                crop, torch.as_tensor(boxes).reshape(len(boxes), 2, 2), inverse=True,
-                            ).numpy().reshape(boxes.shape)
-                for batch_index, trace_index in enumerate(self._active_trace):
-                    if trace_index is None:
-                        continue
-                    point = {"episode_timestep": int(self._episode_step), "towers": {}}
-                    for tower, values in decoded.items():
-                        point["towers"][tower] = {
-                            name: value[batch_index].tolist() for name, value in values.items()
-                            if batch_index < len(value)
-                        }
-                    if point["towers"]:
-                        self._trace[trace_index].setdefault("bottleneck_points", []).append(point)
-            self._record_video_goals(action_batch)
-            if getattr(self, "capture_fullskill_video", False):
-                self._record_fullskill_video(action_batch)
+                        # Videos display the original camera. XYZ and wrist boxes
+                        # already use that convention; restore only Top UV boxes.
+                        for values in decoded.values():
+                            if "top_patch_box_uv" in values:
+                                boxes = values["top_patch_box_uv"]
+                                values["top_patch_box_uv"] = map_uv(
+                                    crop, torch.as_tensor(boxes).reshape(len(boxes), 2, 2), inverse=True,
+                                ).numpy().reshape(boxes.shape)
+                    for batch_index, trace_index in enumerate(self._active_trace):
+                        if trace_index is None:
+                            continue
+                        point = {"episode_timestep": int(self._episode_step), "towers": {}}
+                        for tower, values in decoded.items():
+                            point["towers"][tower] = {
+                                name: value[batch_index].tolist() for name, value in values.items()
+                                if batch_index < len(value)
+                            }
+                        if point["towers"]:
+                            self._trace[trace_index].setdefault("bottleneck_points", []).append(point)
+                self._record_video_goals(action_batch)
+                if getattr(self, "capture_fullskill_video", False):
+                    self._record_fullskill_video(action_batch)
             if getattr(self, "capture_motion_plans", False):
                 self._capture_motion_plan(action_batch, chunk)
             self._record_mode_latents()

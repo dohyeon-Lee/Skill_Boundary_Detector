@@ -22,6 +22,7 @@ FILTER = runpy.run_path(str(CONFIGS / 'src/idle_filter.py'))
 VIEW = runpy.run_path(str(CONFIGS / 'src/dataset_view.py'))
 GROUPS = runpy.run_path(str(CONFIGS / 'src/dataset_groups.py'))
 DATASETS = runpy.run_path(str(CONFIGS / 'src/dataset_registry.py'))
+FSQ_ACTION = runpy.run_path(str(CONFIGS / 'src/fsq_action_data.py'))
 
 
 def load_config(path):
@@ -76,16 +77,16 @@ def resolve(config, stage):
         required = [source / 'conversion_manifest.json']
     else:
         action_space = config.get('fsq_action_space', 'joint_velocity')
-        if action_space not in {'joint_velocity', 'delta_pose'}:
-            raise ValueError('fsq_action_space must be joint_velocity|delta_pose')
+        pose_kind = FSQ_ACTION['pose_source'](action_space)
         # Action representation is independent of the source segmentation.
         # Keep existing joint outputs compatible; pose outputs are separate.
         label = config['target_dataset']
-        if action_space == 'delta_pose':
-            label = label.removesuffix('_joint_velocity') + '_delta_pose'
+        if pose_kind:
+            label = label.removesuffix('_joint_velocity') + '_' + action_space
         name = config['fsq_run_name'].format(target_dataset=label, fsq_action_space=action_space)
-        if action_space == 'delta_pose' and 'delta_pose' not in name:
-            name += '_delta_pose'
+        if pose_kind and (('delta_pose' not in name) if action_space == 'delta_pose'
+                          else not name.endswith('_' + action_space)):
+            name += '_' + action_space
         source = dataset
         skills = dataset.parent / config['fsq_dataset_root'] / config['target_dataset'] / config['fsq_inputs_name'] / GROUPS['tagged'](config['skillset_seg_name'], config) / config['skillset_name']
         required = [dataset / 'training_view_manifest.json', skills / 'skillset_manifest.json',
@@ -116,8 +117,8 @@ def resolve(config, stage):
         plan.update(skillset=str(skills), chunk_size=int(config.get('fsq_chunk_size', config['vla_chunk_size'])))
         if plan['chunk_size'] < 1:
             raise ValueError('FSQ chunk size must be positive')
-        if action_space == 'delta_pose':
-            plan.update(action_space='delta_pose', proprio_space='eef_pose', action_dim=7, state_dim=7,
+        if pose_kind:
+            plan.update(action_space=action_space, proprio_space='eef_pose', action_dim=7, state_dim=7,
                 action_stats_path=str(output.parent / '.contracts' / (name + '.action_stats.json')))
     if plan['cpus'] < 1:
         raise ValueError('Training CPU budget must be positive')
@@ -169,9 +170,13 @@ def _contract(config, plan):
         contract['dataset_selection'] = plan['dataset_selection']
     if plan['stage'] == 'DP' and plan.get('action_space') == 'delta_pose':
         contract.update(dp_action_space='delta_pose', delta_pose_input='eef_pose')
-    if plan['stage'] == 'FSQ' and plan.get('action_space') == 'delta_pose':
-        contract.update(fsq_action_space='delta_pose',
-            pose_convention='first_measured_then_consecutive_targets_base_frame_SO3',
+        if config.get('dp_fk_review') is not None:
+            contract['dp_fk_review'] = config['dp_fk_review']
+    if plan['stage'] == 'FSQ' and FSQ_ACTION['pose_source'](plan['action_space']):
+        contract.update(fsq_action_space=plan['action_space'],
+            pose_convention=('first_zero_then_consecutive_measured_eef_base_frame_SO3'
+                if FSQ_ACTION['pose_source'](plan['action_space']) == 'actual'
+                else 'first_measured_then_consecutive_targets_base_frame_SO3'),
             skillset_manifest_sha256=hashlib.sha256(
                 (Path(plan['skillset']) / 'skillset_manifest.json').read_bytes()).hexdigest())
     contract['source_sha256'] = json.loads((Path(plan['dataset']) / 'training_view_manifest.json').read_text())['source_sha256']
@@ -179,6 +184,8 @@ def _contract(config, plan):
     contract.update({name: config.get(name) for name in names})
     if plan['stage'] == 'FSQ':
         contract['chunk_size'] = plan['chunk_size']
+        if config.get('fsq_fk_review') is not None:
+            contract['fsq_fk_review'] = config['fsq_fk_review']
         manifest = Path(plan['skillset']) / 'skillset_manifest.json'
         contract['skillset_sha256'] = hashlib.sha256(manifest.read_bytes()).hexdigest()
     path = Path(plan['output']).parent / '.contracts' / (Path(plan['output']).name + '.json')
@@ -190,11 +197,27 @@ def _contract(config, plan):
     VIEW['atomic_json'](path, contract)
 
 
+def validate_dp_pose(config, plan):
+    """Use the same source-pinned FK review gate as target-pose FSQ.
+
+    A review never changes measured observations or target commands. The exact
+    pose-view parquet hashes must match; a boolean cannot bypass this check.
+    """
+    try:
+        runpy.run_path(str(CONFIGS / 'src/franka_target_pose.py'))['require_training_ready'](plan['dataset'])
+    except ValueError:
+        if config.get('dp_fk_review') is None:
+            raise
+        FSQ_ACTION['validate_pose_source'](Path(plan['dataset']), 'delta_pose_target',
+                                         fk_review=config['dp_fk_review'])
+
+
 def run_dp(config, plan):
     from lerobot.configs.train import TrainPipelineConfig
     from lerobot.scripts.lerobot_train import train
     desired = build_dp_config(config, plan)
     if plan.get('action_space') == 'delta_pose':
+        validate_dp_pose(config, plan)
         stats = runpy.run_path(str(CONFIGS / 'src/dp_action_stats.py'))
         stats['prepare'](plan['dataset'], plan['action_stats_path'], horizon=plan['prediction_steps'],
                          episode_ids=desired.dataset.episodes)
@@ -235,8 +258,8 @@ def build_fsq_args(config, plan, module):
         output_dir=plan['output'], device=config.get('fsq_device', 'cuda'),
         autoencoder_mode=config['fsq_autoencoder']['mode'],
         action_gripper_weight=float(config['fsq_autoencoder']['gripper_weight']),
-        action_space='delta_pose' if plan.get('action_space') == 'delta_pose' else 'dataset',
-        action_gripper_indices=[6] if plan.get('action_space') == 'delta_pose' else [7],
+        action_space='delta_pose' if FSQ_ACTION['pose_source'](plan['action_space']) else 'dataset',
+        action_gripper_indices=[6] if FSQ_ACTION['pose_source'](plan['action_space']) else [7],
         stats_path=plan.get('action_stats_path', ''), chunk_size=plan['chunk_size'],
         start_state_conditioning=config.get('fsq_start_state_conditioning', 'none'),
         decoder_reconstructor=True, decoder_terminator_progress=False, decoder_terminator_termination=False,
@@ -263,15 +286,17 @@ def build_fsq_args(config, plan, module):
 def run_fsq(config, plan):
     module = fsq_module()
     args = build_fsq_args(config, plan, module)
-    if plan.get('action_space') == 'delta_pose':
+    if FSQ_ACTION['pose_source'](plan['action_space']):
         adapter = runpy.run_path(str(CONFIGS / 'src/fsq_action_data.py'))
         cache = {}
         def load_pose_skills(skills_dir, *, episode_ids=None):
             key = (str(skills_dir), None if episode_ids is None else tuple(episode_ids))
             if key not in cache:
-                result = adapter['load_pose_skills'](skills_dir, plan['dataset'], episode_ids=episode_ids)
+                result = adapter['load_pose_skills'](skills_dir, plan['dataset'], episode_ids=episode_ids,
+                    action_space=plan['action_space'], fk_review=config.get('fsq_fk_review'))
                 _, states, actions, metadata = result
-                adapter['write_stats'](args.stats_path, plan['dataset'], plan['skillset'], states, actions, metadata)
+                adapter['write_stats'](args.stats_path, plan['dataset'], plan['skillset'], states, actions, metadata,
+                    action_space=plan['action_space'])
                 cache[key] = result
             return cache[key]
         module.load_skill_files = load_pose_skills
@@ -301,8 +326,12 @@ def main(argv=None):
     args = parser.parse_args(argv)
     config = load_config(args.config)
     plan = resolve(config, args.stage)
+    if args.check and args.stage == 'DP' and plan.get('action_space') == 'delta_pose':
+        validate_dp_pose(config, plan)
     if (args.check or args.run) and plan['missing_prerequisites']:
         raise FileNotFoundError('Missing prerequisites (nothing submitted): ' + ', '.join(plan['missing_prerequisites']))
+    if (args.check or args.run) and args.stage == 'FSQ':
+        FSQ_ACTION['validate_pose_source'](plan['dataset'], plan['action_space'], fk_review=config.get('fsq_fk_review'))
     if args.run:
         import torch
         from types import SimpleNamespace

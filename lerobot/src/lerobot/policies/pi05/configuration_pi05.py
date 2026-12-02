@@ -69,6 +69,7 @@ class PI05Config(PreTrainedConfig):
     empty_cameras: int = 0
 
     tokenizer_max_length: int = 200  # see openpi `__post_init__`
+    language_prompt: str | None = None  # None keeps each episode's recorded task.
     # Prefer a project-local PaliGemma tokenizer so gated Hub access is never
     # required on compute nodes. None retains the upstream Hub fallback.
     tokenizer_path: str | None = None
@@ -160,6 +161,10 @@ class PI05Config(PreTrainedConfig):
 
     def __post_init__(self):
         super().__post_init__()
+        if self.language_prompt is not None and (
+            not isinstance(self.language_prompt, str) or not self.language_prompt.strip()
+        ):
+            raise ValueError('language_prompt must be a nonempty string or null.')
         if not isinstance(self.freeze_action_expert, bool):
             raise ValueError("freeze_action_expert must be a boolean.")
         if self.freeze_action_expert and self.train_expert_only:

@@ -32,6 +32,7 @@ from train_skills_config import (  # noqa: E402
     resolve_path,
     resolve_run_checkpoint,
     resolve_skillvla_dataset_run,
+    resolve_selected_ft_data,
     resolve_transition_randomization,
     resolve_training_episodes,
     training_episode_suffix,
@@ -119,6 +120,7 @@ def _suffix(config: dict) -> str:
 
 
 def build_settings(config: dict, *, _allow_joint_adaptation: bool = False) -> dict:
+    config = resolve_selected_ft_data(config)
     # This resolver and its launcher implement FT exclusively. Legacy snapshots
     # may still contain newtask_ft, but users need not repeat the mode in YAML.
     if config.get("stage1_component") != "VSA":

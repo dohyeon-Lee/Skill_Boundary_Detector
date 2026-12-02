@@ -351,13 +351,13 @@ def _state_xyz_quantiles(dataset_dir: Path) -> tuple[list[float], list[float]]:
     return bounds[0], bounds[1]
 
 
-def _state_quantiles(dataset_dir: Path, dim: int) -> tuple[list[float], list[float]]:
+def _state_quantiles(dataset_dir: Path, dim: int, *, state_key: str | None = None) -> tuple[list[float], list[float]]:
     """Return the exact q01/q99 state scale used by the policy preprocessor."""
     stats_path = dataset_dir / "meta" / "stats.json"
     if not stats_path.is_file():
         return [], []
     info = json.loads((dataset_dir / 'meta/info.json').read_text())
-    stats = json.loads(stats_path.read_text()).get(info.get('skill_spatial_state_key', 'observation.state')) or {}
+    stats = json.loads(stats_path.read_text()).get(state_key or info.get('skill_spatial_state_key', 'observation.state')) or {}
     bounds = []
     for name in ("q01", "q99"):
         values = stats.get(name) or []
@@ -1026,16 +1026,31 @@ def build_settings(config: dict) -> dict:
     is_window = is_residual or is_direct
     is_bspline = architecture_label in BSPLINE_ARCH_LABELS
     bspline_config = config.get("bspline", {})
-    if not isinstance(bspline_config, dict) or set(bspline_config) - {"tokens", "weight", "gripper_action"}:
-        raise ValueError("bspline accepts only tokens, weight and gripper_action.")
+    if not isinstance(bspline_config, dict) or set(bspline_config) - {"tokens", "weight", "gripper_action", "trajectory"}:
+        raise ValueError("bspline accepts only tokens, weight, gripper_action and trajectory.")
+    bspline_trajectory = str(bspline_config.get('trajectory', ''))
+    if bspline_trajectory not in {'', 'eef_pose', 'eef_pose_gripper_action', 'joint_proprio'}:
+        raise ValueError('bspline.trajectory must be eef_pose|eef_pose_gripper_action|joint_proprio')
+    if bspline_trajectory and (not contract['droid_spatial'] or not is_bspline):
+        raise ValueError('bspline.trajectory currently selects DROID full-skill representations only')
     bspline_gripper_action = as_bool(bspline_config.get("gripper_action", False))
-    if vlm_termination_start_proprio and (bspline_gripper_action or contract['state_dim'] != 8):
+    if bspline_trajectory:
+        selected_gripper = bspline_trajectory == 'eef_pose_gripper_action'
+        if 'gripper_action' in bspline_config and bspline_gripper_action != selected_gripper:
+            raise ValueError('bspline.trajectory conflicts with gripper_action; select trajectory alone')
+        bspline_gripper_action = selected_gripper
+    if vlm_termination_start_proprio and (contract['state_dim'] != 8 or
+            (bspline_gripper_action and bspline_trajectory != 'eef_pose_gripper_action')):
         raise ValueError("Termination start proprio supports only 8D states without gripper-action replacement")
     skill_image_keys = [str(value) for value in as_list(architecture_config.get(
         "image_keys", ["observation.images.image", "observation.images.wrist_image"]
     ))]
     skill_plan_state_dim = int(architecture_config.get("plan_state_dim", 8))
     chunk_end_state_dim = skill_plan_state_dim
+    if bspline_trajectory == 'joint_proprio':
+        skill_plan_state_dim, chunk_end_state_dim = 8, 6
+    elif bspline_trajectory == 'eef_pose':
+        skill_plan_state_dim, chunk_end_state_dim = 7, 6
     bimanual_spatial_auxiliary = as_bool(
         architecture_config.get("bimanual_spatial_auxiliary", False)
     )
@@ -1108,6 +1123,12 @@ def build_settings(config: dict) -> dict:
     chunk_end_state_q01, chunk_end_state_q99 = _state_quantiles(
         dataset_dir, chunk_end_state_dim
     )
+    bspline_proprio_q01, bspline_proprio_q99 = ([], [])
+    if bspline_trajectory in {'joint_proprio', 'eef_pose'}:
+        bspline_proprio_q01, bspline_proprio_q99 = _state_quantiles(
+            dataset_dir, 8, state_key='observation.state')
+        if not bspline_proprio_q01 or not bspline_proprio_q99:
+            raise ValueError('DROID state trajectories require measured 8D joint/gripper quantiles')
     if is_lit or is_bspline or architecture_label in VANILA_LABELS:
         expected_state_dim = chunk_end_state_dim if is_bspline and not contract['droid_spatial'] else 8
         if contract["state_dim"] != expected_state_dim:
@@ -1849,6 +1870,10 @@ def build_settings(config: dict) -> dict:
         run_name += "_topcrop" + f"{vsa_top_crop_zoom:g}".replace(".", "p")
     if bspline_gripper_action:
         run_name += "_gripaction"
+    if bspline_trajectory == 'joint_proprio':
+        run_name += '_jointproprio'
+    elif bspline_trajectory == 'eef_pose':
+        run_name += '_eefpose'
     if run_suffix:
         # The user suffix is always last so the automatic batch/architecture
         # naming contract stays machine-readable.
@@ -2039,6 +2064,9 @@ def build_settings(config: dict) -> dict:
         "skill_flow_chunk_multiplier": skill_flow_chunk_multiplier,
         "bspline_tokens": bspline_tokens,
         "bspline_gripper_action": bspline_gripper_action,
+        "bspline_trajectory": bspline_trajectory,
+        "bspline_proprio_q01": json.dumps(bspline_proprio_q01),
+        "bspline_proprio_q99": json.dumps(bspline_proprio_q99),
         "bspline_gripper_action_range": json.dumps(contract['gripper_action_range']),
         "bspline_loss_weight": bspline_loss_weight,
         "skill_flow_checkpoint_layers": skill_flow_checkpoint_layers,
@@ -2144,6 +2172,8 @@ def build_settings(config: dict) -> dict:
                 "choose a new run.suffix."
             )
         if is_bspline:
+            if saved.get('bspline_trajectory', '') != bspline_trajectory:
+                raise ValueError('Cannot auto-resume with a different Bspline trajectory; choose a new run.suffix')
             saved_bridge = int(saved.get("visual_bridge_last_n_layers", 1))
             saved_revision = saved.get("architecture_revision")
             if (saved_bridge != visual_bridge_last_n_layers

@@ -79,6 +79,20 @@ defaults to false in code; non-B-spline panels are skipped with a warning. It is
 independent of the more expensive `motion_plan.enabled` image galleries.
 Turning it on invalidates older panel caches so videos are regenerated.
 
+GR00T overlays reuse the action call's encoded observation, bottleneck banks,
+transformed UV and proprio token within a single paired action/overlay scope.
+Fully rendered batches (including the usual single environment) avoid another
+VLM forward. Partial or reordered video batches retain the original encoding
+path, preserving BF16 numerics when the batch shape would change. The
+scope is cleared on exit (including exceptions); a standalone overlay still
+encodes its own input. Diagnostic denoising and its isolated RNG stream remain
+unchanged. GR00T's per-step integrated termination call also skips action
+bottlenecks, the native VL frontend and visual auxiliary heads, reading only
+the same VLM layers and termination reader. pi0.5 already uses its dedicated
+termination path and cached observation features for auxiliary visualization.
+These inference paths serve both PT and FT evaluation; training forwards and
+checkpoint parameters are unchanged.
+
 Checkpoint lists retain the existing bar charts and generate
 `checkpoint_success_rates.png` plus one task-wise line chart per model under
 `checkpoint_task_success_rates/`.

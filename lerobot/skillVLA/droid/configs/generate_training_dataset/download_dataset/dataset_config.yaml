@@ -9,6 +9,8 @@
 # Yonsei direct HF download + CPU conversion + verified return of converted data:
 # ./prepare_dataset.sh --download --yonsei
 # ./prepare_dataset.sh --download --yonsei --workers 16
+# Coffee v3 (기존 v2와 별도 저장; HF의 실제 이름은 coffee_making_v3):
+# ./prepare_dataset.sh --dataset coffee_making_v3 --download --yonsei
 # Play data (previous single-episode download removed):
 # ./prepare_dataset.sh --dataset play_data --download --yonsei --workers 8
 # Inspect without SSH/submission: ./prepare_dataset.sh --download --yonsei-plan

@@ -1,4 +1,4 @@
-"""Create joint-velocity or EEF-target DROID views without re-encoding video."""
+"""Create joint-command or EEF-target DROID views without re-encoding video."""
 from __future__ import annotations
 
 import fcntl
@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import runpy
 import shutil
 
 import numpy as np
@@ -38,8 +39,8 @@ def prepare_view(source, destination, *, fps=15, mode='joint_velocity'):
     """
     import pyarrow as pa
     import pyarrow.parquet as pq
-    if mode not in {'joint_velocity', 'delta_pose'}:
-        raise ValueError('DROID DP action space must be joint_velocity|delta_pose')
+    if mode not in {'joint_velocity', 'joint_position', 'delta_pose'}:
+        raise ValueError('DROID action space must be joint_velocity|joint_position|delta_pose')
 
     source, destination = Path(source).resolve(), Path(destination).resolve()
     if source == destination:
@@ -50,10 +51,16 @@ def prepare_view(source, destination, *, fps=15, mode='joint_velocity'):
     info = json.loads((source / 'meta/info.json').read_text())
     provenance = info.get('droid', {})
     joint_action_key = 'source.action.joint_velocity'
-    if provenance.get('commanded_joint_velocity_available') is False:
+    if mode == 'joint_position':
+        joint_action_key = 'source.action.joint_position'
+        if info['features'].get(joint_action_key, {}).get('shape') != [7]:
+            raise ValueError('Absolute joint-position training requires recorded 7D joint targets')
+    derived_eef = (mode == 'delta_pose' and
+                   provenance.get('commanded_cartesian_position_available') is False)
+    if mode != 'joint_position' and provenance.get('commanded_joint_velocity_available') is False:
         if mode == 'joint_velocity' and provenance.get('derived_joint_velocity_available') is True:
             joint_action_key = 'derived.action.joint_velocity'
-        else:
+        elif not derived_eef:
             raise ValueError('This realworld conversion contains absolute joint-position targets '
                              'and no recorded EEF action targets. Use its explicit DROID joint_velocity '
                              'conversion; no EEF action is inferred from measured states.')
@@ -67,9 +74,20 @@ def prepare_view(source, destination, *, fps=15, mode='joint_velocity'):
     if joint_action_key.startswith('derived.'):
         contract['action_provenance'] = provenance['action_contract']
     dimension = 8
+    if mode == 'joint_position':
+        contract.update(action='joint_position7_absolute_gripper_absolute1',
+                        action_provenance='recorded_source.action.joint_position_radians')
     if mode == 'delta_pose':
         contract.update(action='absolute_eef_pose6_gripper_absolute1', state='eef_pose6_gripper_state1')
         dimension = 7
+    if derived_eef:
+        fk_path = Path(__file__).with_name('franka_target_pose.py')
+        kinematics = runpy.run_path(str(fk_path))
+        contract.update(target_pose_provenance=dict(model=kinematics['MODEL'],
+            source='source.action.joint_position', units='radians',
+            code_sha256=hashlib.sha256(fk_path.read_bytes()).hexdigest(),
+            frame='robot_base_to_link8', tool_transform='identity',
+            measured_states_preserved=True))
     destination.parent.mkdir(parents=True, exist_ok=True)
     with destination.with_name('.' + destination.name + '.view.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -80,7 +98,14 @@ def prepare_view(source, destination, *, fps=15, mode='joint_velocity'):
             view_info = json.loads((destination / 'meta/info.json').read_text())
             if view_info['features']['action']['shape'] != [dimension] or not (destination / 'videos').is_dir():
                 raise ValueError(f'Training view is incomplete: {destination}')
+            if derived_eef and not (destination / 'fk_validation.json').is_file():
+                raise ValueError(f'FK-derived training view lacks validation: {destination}')
             return destination
+        if derived_eef:
+            validation, residuals = kinematics['verify'](source)
+            if validation['status'] == 'FRAME_MISMATCH':
+                raise ValueError('Nominal Franka link8 FK does not match recorded EEF coordinates; '
+                                 'a verified robot/tool model is required')
         work = destination.with_name('.' + destination.name + '.view-building')
         request = work / 'view_request.json'
         if work.exists():
@@ -110,13 +135,16 @@ def prepare_view(source, destination, *, fps=15, mode='joint_velocity'):
                 if len(value) != len(table) or not np.isfinite(value).all():
                     raise ValueError(f'Invalid DROID column {key}: {path}')
                 return value
-            if mode == 'joint_velocity':
+            if mode in {'joint_velocity', 'joint_position'}:
                 action = np.c_[array(joint_action_key, 7), array('source.action.gripper_position', 1)]
                 state = np.c_[array('observation.states.joint_state', 7), array('observation.states.gripper_state', 1)]
             else:
-                target = array('source.action.cartesian_position', 6)
-                action = np.c_[target[:, :3], Rotation.from_euler('xyz', target[:, 3:]).as_rotvec(),
-                               array('source.action.gripper_position', 1)].astype(np.float32)
+                if derived_eef:
+                    pose = kinematics['target_pose'](array('source.action.joint_position', 7))
+                else:
+                    target = array('source.action.cartesian_position', 6)
+                    pose = np.c_[target[:, :3], Rotation.from_euler('xyz', target[:, 3:]).as_rotvec()]
+                action = np.c_[pose, array('source.action.gripper_position', 1)].astype(np.float32)
                 state = np.c_[array('observation.states.ee_state', 6), array('observation.states.gripper_state', 1)]
                 action_stats.update(action)
                 state_stats.update(state)
@@ -131,10 +159,10 @@ def prepare_view(source, destination, *, fps=15, mode='joint_velocity'):
         if count != info['total_frames']:
             raise ValueError('DROID view frame count differs from source metadata')
         stats = json.loads((source / 'meta/stats.json').read_text())
-        if mode == 'joint_velocity':
+        if mode in {'joint_velocity', 'joint_position'}:
             stats['action'] = _joined_stats(stats, joint_action_key, 'source.action.gripper_position')
             stats['observation.state'] = _joined_stats(stats, 'observation.states.joint_state', 'observation.states.gripper_state')
-            action_names = [f'joint_velocity_{i}' for i in range(7)]
+            action_names = [f'{mode}_{i}' for i in range(7)]
             state_names = [f'joint_position_{i}' for i in range(7)]
         else:
             stats['action'] = {key: value.tolist() for key, value in action_stats.get_statistics().items()}
@@ -145,6 +173,9 @@ def prepare_view(source, destination, *, fps=15, mode='joint_velocity'):
         info['droid_training_contract'] = contract
         atomic_json(work / 'meta/info.json', info)
         atomic_json(work / 'meta/stats.json', stats)
+        if derived_eef:
+            np.savez_compressed(work / 'fk_residuals.npz', **residuals)
+            atomic_json(work / 'fk_validation.json', validation)
         atomic_json(work / 'training_view_manifest.json', contract)
         work.replace(destination)
         (destination / 'view_request.json').unlink()

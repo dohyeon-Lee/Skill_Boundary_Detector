@@ -84,7 +84,7 @@ def setup(tmp_path):
     for key in ('dp_run_name', 'dp_checkpoint'):
         cfg.pop(key)
     cfg.update(project_root=str(tmp_path), dataset_root='dataset_DROID', target_dataset='tiny', source_dataset='tiny', score_power=2,
-               initial_mask=True, terminal_mask=True,
+               initial_mask=True, terminal_mask=True, smooth_window=7, polyorder=4,
                policy_checkpoint=str(model), task_ids=[1,0], n_episodes=1, pca_scope='selected')
     path = tmp_path / 'eval.yaml'; path.write_text(yaml.safe_dump(cfg))
     return path, cfg
@@ -105,6 +105,7 @@ def test_droid_uses_libero_standard_with_velocity_gripper_contract(setup):
     assert manifest['action']['gripper_indices'] == [7]
     assert manifest['action']['gripper_values'] == [0,1]
     assert manifest['action']['gripper_threshold'] == .5
+    assert manifest['probe']['exclude_indices'] == []
     assert manifest['pca_episode_ids'] == [0,2]
     assert data['threshold_calibration'] == {'source': 'selected', 'expected_episodes': 2}
     probe, cluster, boundary, experiment = [data[k][0] for k in
@@ -121,7 +122,7 @@ def test_droid_uses_libero_standard_with_velocity_gripper_contract(setup):
     assert Path(data['report_root']).parent == EVAL / 'outputs'
 
 
-def test_eef_delta_pose_source_matches_model_and_excludes_only_gripper(setup):
+def test_eef_delta_pose_source_matches_model_and_includes_gripper_by_default(setup):
     path, cfg = setup
     dataset = Path(cfg['project_root']) / cfg['dataset_root'] / cfg['target_dataset']
     marker = dataset / 'training_view_manifest.json'
@@ -141,11 +142,29 @@ def test_eef_delta_pose_source_matches_model_and_excludes_only_gripper(setup):
     manifest = payload(path)['source_manifest']
     assert manifest['action']['mode'] == 'delta_pose'
     assert manifest['action']['dim'] == 7
-    assert manifest['action']['gripper_indices'] == manifest['probe']['exclude_indices'] == [6]
+    assert manifest['action']['gripper_indices'] == [6]
+    assert manifest['probe']['exclude_indices'] == []
     assert [ep['episode_index'] for ep in manifest['evaluation_episodes']] == [2, 0]
     policy['delta_pose_input'] = 'yam_joint'
     model.write_text(json.dumps(policy))
     with pytest.raises(ValueError, match='explicit EEF delta-pose'):
+        payload(path)
+
+
+def test_gripper_inclusion_defaults_true_and_old_arm_only_is_explicit(setup):
+    path, cfg = setup
+    cfg.pop('pca_include_gripper', None)
+    path.write_text(yaml.safe_dump(cfg))
+    assert payload(path)['source_manifest']['probe']['exclude_indices'] == []
+    cfg['pca_include_gripper'] = False
+    path.write_text(yaml.safe_dump(cfg))
+    arm_only = payload(path)
+    assert arm_only['source_manifest']['probe']['exclude_indices'] == [7]
+    assert arm_only['probe_variants'][0]['mode'] == 'std_without_gripper'
+    assert arm_only['probe_variants'][0]['descriptor_mode'] == 'std_without_gripper'
+    cfg['pca_include_gripper'] = 'false'
+    path.write_text(yaml.safe_dump(cfg))
+    with pytest.raises(ValueError, match='YAML true/false'):
         payload(path)
 
 
