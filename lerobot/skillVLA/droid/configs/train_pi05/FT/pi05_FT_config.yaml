@@ -1,12 +1,9 @@
-# Direct adaptation of pi05_droid, or replace pretrained_model with your PT save:
-# outputs_DROID/pi05_PT/<run>/checkpoints/100000/pretrained_model
-dataset: {name: coffee_making_noops, group: all}
+# Dataset/group/episodes and pi05 PT source follow SkillVLA FT's common YAML.
+newtask_ft_common: ../../train_skillVLA/FT/newtask_ft_common_config.yaml
 stage: ft
-pretrained_model: models/pi05_droid
 tokenizer: models/paligemma-3b-pt-224-tokenizer
 external_camera: exterior_1
 action_space: joint_velocity      # joint_velocity | joint_position (absolute targets; dataset normalization)
-episode_ids: []                   # e.g. [0, 1] for two coffee demonstrations
 run_name: ""
 
 training:

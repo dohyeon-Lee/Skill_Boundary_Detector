@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import fcntl
 import hashlib
 import json
@@ -25,6 +26,64 @@ IMAGE_KEYS = ('observation.images.base_0_rgb', 'observation.images.left_wrist_0_
 LEGACY_EMPTY_CAMERA = 'observation.images.right_wrist_0_rgb'
 
 
+def common_path(path, local):
+    selected = local.get('newtask_ft_common', False)
+    if selected is False or selected is None:
+        return None
+    frozen = path.parent / 'newtask_ft_common_config.yaml'
+    if frozen.is_file():
+        return frozen
+    if selected is True:
+        return CONFIGS / 'train_skillVLA/FT/newtask_ft_common_config.yaml'
+    if not isinstance(selected, str) or not selected.strip():
+        raise ValueError('newtask_ft_common must be true or a YAML path')
+    candidate = Path(selected)
+    return candidate if candidate.is_absolute() else path.parent / candidate
+
+
+def apply_common(cfg, common):
+    """Share FT source and episode selection, without loading SkillVLA labels/weights."""
+    if cfg.get('stage') != 'ft':
+        raise ValueError('newtask_ft_common is only supported by pi05 FT')
+    if any(key in cfg for key in ('dataset', 'episode_ids', 'pretrained_model', 'ft_episode_selection')):
+        raise ValueError('With newtask_ft_common, select dataset/episodes/pi05 checkpoint only in the common YAML')
+    result = copy.deepcopy(cfg)
+    for key in ('dataset_root', 'outputs_root'):
+        if key in common:
+            result[key] = common[key]
+    data = common['dataset']
+    result['dataset'] = {key: data[key] for key in ('name', 'group')}
+    result['ft_episode_selection'] = {key: copy.deepcopy(data[key]) for key in
+                                    ('episode_selection', 'n_episodes', 'episode_ids') if key in data}
+    selected = common.get('warm_start', {}).get('pi05_checkpoint')
+    if not isinstance(selected, dict) or set(selected) - {'run', 'checkpoint', 'outputs_root'}:
+        raise ValueError('warm_start.pi05_checkpoint requires {run, checkpoint}')
+    run, step = str(selected.get('run', '')).strip(), str(selected.get('checkpoint', '')).strip()
+    if not run or not step or any(Path(value).name != value or value in {'.', '..'} for value in (run, step)):
+        raise ValueError('warm_start.pi05_checkpoint.run/checkpoint must be folder names')
+    root = Path(result.get('project_root', ROOT))
+    outputs = root / selected.get('outputs_root', result['outputs_root'])
+    checkpoint = outputs / 'pi05_PT' / run / 'checkpoints' / step / 'pretrained_model'
+    result['pretrained_model'] = str(checkpoint.resolve() if step == 'last' else checkpoint)
+    return result
+
+
+def freeze_common(path, destination):
+    path = Path(path).resolve()
+    local = yaml.safe_load(path.read_text()) or {}
+    common = common_path(path, local)
+    if common is not None:
+        data = yaml.safe_load(common.read_text())
+        # A queued job must never follow a later-moving `last` symlink.
+        selected = data.get('warm_start', {}).get('pi05_checkpoint', {})
+        if selected.get('checkpoint') == 'last':
+            checkpoint = Path(load_config(path)['pretrained_model'])
+            selected['checkpoint'] = checkpoint.parent.name
+        target = Path(destination) / 'newtask_ft_common_config.yaml'
+        if common.resolve() != target.resolve():
+            target.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True))
+
+
 def load_config(path):
     path = Path(path).resolve()
     global_path = next(p / 'global_config.yaml' for p in path.parents if (p / 'global_config.yaml').is_file())
@@ -32,6 +91,11 @@ def load_config(path):
     local = yaml.safe_load(path.read_text()) or {}
     if 'idle_filter' in local:
         raise ValueError('Set PT_PI05 / FT_PI05 idle_filter only in DROID global_config.yaml')
+    shared = common_path(path, local)
+    if shared is not None:
+        applied = apply_common({**cfg, **local}, yaml.safe_load(shared.read_text()))
+        local.update({key: applied[key] for key in
+                      ('dataset', 'ft_episode_selection', 'pretrained_model', 'dataset_root', 'outputs_root')})
     # Optional per-stage selection; the default is exactly the active global name/group.
     if 'dataset' in local:
         choice = local['dataset']
@@ -101,7 +165,12 @@ def resolve(cfg):
             raise ValueError('Converted data has no recorded or explicitly derived joint velocity commands')
     selection = GROUPS['select'](cfg, source) if source.is_dir() else None
     allowed = None if selection is None else selection['episode_ids']
-    episodes = cfg.get('episode_ids', [])
+    if 'ft_episode_selection' in cfg:
+        helper = runpy.run_path(str(ROOT / 'lerobot/skillVLA/libero/configs/train_skills/src/train_skills_config.py'))
+        episodes = helper['resolve_training_episodes']({**cfg, 'dataset': cfg['ft_episode_selection']}, source)
+        episodes = [] if episodes is None else episodes
+    else:
+        episodes = cfg.get('episode_ids', [])
     if not isinstance(episodes, list) or any(type(ep) is not int or ep < 0 for ep in episodes) or len(set(episodes)) != len(episodes):
         raise ValueError('episode_ids must be unique nonnegative converted episode indices')
     if episodes:
@@ -402,7 +471,11 @@ def main():
     parser.add_argument('--config', type=Path, required=True)
     parser.add_argument('--shell', action='store_true'); parser.add_argument('--check', action='store_true')
     parser.add_argument('--prepare-inputs', action='store_true'); parser.add_argument('--run', action='store_true')
+    parser.add_argument('--freeze-common', type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.freeze_common:
+        freeze_common(args.config, args.freeze_common)
+        return 0
     cfg = load_config(args.config); plan = resolve(cfg)
     if args.check and plan['missing_prerequisites']:
         raise FileNotFoundError('Missing prerequisites (nothing submitted): ' + ', '.join(plan['missing_prerequisites']))

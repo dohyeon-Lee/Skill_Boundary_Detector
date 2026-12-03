@@ -85,6 +85,25 @@ Re-submitting an existing valid FT run restores its own full training state.
 No automatic GPU submission, evaluation, HF publication or allocation release
 is part of preparing these files.
 
+## Submit components together
+
+`train_pi05/FT/pi05_FT_config.yaml` also follows this common YAML's dataset/group,
+episode IDs and `warm_start.pi05_checkpoint`. Direct pi05 FT and Predictor FT
+therefore use the same selected demonstrations. Each component retains its own
+training schedule; pi05 uses raw commands/states and needs no FSQ labels.
+
+Set `parallel_training` here, then run `./run_parallel.sh --plan` to freeze and
+validate every enabled recipe, or `./run_parallel.sh` to submit them through the
+existing native wrappers. `target` accepts `slurm`, `yonsei` or an existing lab
+GPU allocation ID. Optional per-component `slurm` and `gradient_checkpointing`
+overrides work like LIBERO. Disabled components require no checkpoint or recipe
+selection. VSA stays disabled until its `adaptation.variant` is chosen.
+
+Preflight checks that all enabled models use identical episode/frame IDs and
+joint-command/state values before submitting any job. Frozen recipes, global
+profiles and the common YAML are saved under `.parallel_runs/`; individual pi05
+submissions also snapshot the common. Later edits cannot change a queued job.
+
 ## Inspect saved FT targets
 
 After preparation, run `./visualize_sbd.sh` from this FT directory (CPU only).

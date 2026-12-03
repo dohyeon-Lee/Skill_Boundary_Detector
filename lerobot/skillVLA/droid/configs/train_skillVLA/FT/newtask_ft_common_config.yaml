@@ -15,6 +15,7 @@ warm_start:
   # Paths resolve under global outputs_root / skillVLA_PT / <component>.
   # Specify only {run: <PT run name>, checkpoint: "100000"} when selecting.
   # Corrected TCP150 play PT. Submission requires its completed 100k checkpoint.
+  pi05_checkpoint: {run: bs16_play_data_noops_from_pi05_droid_idle, checkpoint: "100000"}
   vsa_checkpoint:
     run: bs16_play_data_noops_joint_velocity_FSQ333_delta_pose_actual_2000_pt_tcp150_UV_Bspline_denoising_dualbottleneck_pi05vlm_9_9_noproprio_termbn_detach_vlmtermGT_k10_s1_pw2_w1_termstartproprio_vlast9_eefpose_base
     checkpoint: "100000"
@@ -22,6 +23,13 @@ warm_start:
     run: bs16_FSQ333_delta_pose_actual_2000_pt_tcp150_play_data_noops_joint_velocity_predictor_uv_fullvlm_mode2_uvclip
     checkpoint: "100000"
 fsq: {verify_source: true}     # original PT FSQ and SBD/DP provenance resolve from the warm-start checkpoint
+# ./run_parallel.sh --plan: preflight only; ./run_parallel.sh: submit enabled components.
+# target: slurm (new job) | yonsei | existing lab GPU allocation ID.
+# Component batch/LR/schedule come from its YAML; optional slurm/checkpointing overrides follow LIBERO.
+parallel_training:
+  pi05: {enabled: true, target: slurm}
+  vsa: {enabled: false, target: slurm}  # choose VSA adaptation.variant before enabling
+  predictor: {enabled: true, target: slurm}
 # ./prepare_dataset.sh --dry-run; ./prepare_dataset.sh --JOB_ID
 # Builds the whole coffee corpus once. The build output name is automatic.
 # n_episodes / episode_ids affect FT training only, so changing them reuses the build.

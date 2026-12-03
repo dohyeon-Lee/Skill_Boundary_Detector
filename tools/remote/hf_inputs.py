@@ -36,12 +36,25 @@ class Requirement:
     reason: str
 
 
+def allowed_metadata_path(path):
+    """Permit artifact provenance dotfiles, while excluding other hidden inputs."""
+    parts = Path(path).parts
+    hidden = [p for p in parts if p.startswith('.')]
+    if not hidden:
+        return True
+    return ((len(parts) == 4 and parts[0].startswith('outputs')
+             and parts[1:3] == ('FSQ', '.contracts') and parts[3].endswith('.json')
+             and hidden == ['.contracts'])
+            or (len(parts) >= 3 and parts[0].startswith('dataset')
+                and parts[-2:] == ('skillset', '.complete') and hidden == ['.complete']))
+
+
 def portable(value, root):
     """Keep the same input namespace as the existing server transfer tools."""
     path = Path(str(value)).expanduser()
     path = path if path.is_absolute() else root / path
     relative = yonsei.asset_relative(path, root)
-    if not relative.parts or '..' in relative.parts or any(p.startswith('.') for p in relative.parts):
+    if not relative.parts or '..' in relative.parts or not allowed_metadata_path(relative):
         raise ValueError('Invalid training input path: ' + str(relative))
     first = relative.parts[0]
     if first != 'models' and not first.startswith(('dataset', 'outputs')):
@@ -236,7 +249,7 @@ class Catalog:
             self.cache[query] = [dict(repo=repo, repo_type=kind, revision=commit,
                 filename=e.path, size=e.size, blob=getattr(e, 'blob_id', None),
                 sha256=getattr(getattr(e, 'lfs', None), 'sha256', None))
-                for e in entries if hasattr(e, 'size') and not any(p.startswith('.') for p in Path(e.path).parts)]
+                for e in entries if hasattr(e, 'size') and allowed_metadata_path(e.path)]
         return self.cache[query]
 
     def resolve(self, item):
@@ -438,6 +451,22 @@ def selected_requirements(config, root):
                         spec['subset_name'] / spec['run_tag'], 'selected FT SBD/FSQ build', root)]
 
 
+def fsq_dependency_requirements(path, identity, root):
+    """Read a published hash-addressed index; native loading still verifies provenance."""
+    data = json.loads(path.read_text())
+    paths = data.get('paths')
+    if (data.get('format') != 'sbd_droid_fsq_dependencies/v1'
+            or data.get('fsq_sha256') != identity
+            or not isinstance(paths, list) or not 1 <= len(paths) <= 100
+            or not all(isinstance(p, str) for p in paths)):
+        raise ValueError('Invalid DROID FSQ dependency index: ' + str(path))
+    items = [requirement(p, 'original PT FSQ / SBD provenance', root) for p in paths]
+    if not any(re.fullmatch(r'outputs[^/]*/FSQ/[^/]+/FSQ_epoch[0-9]+\.pt', p)
+               for item in items for p in item.paths):
+        raise ValueError('DROID FSQ dependency index omits original weights')
+    return items
+
+
 def prepare(script, args, root=ROOT, *, check=False, catalog_factory=Catalog):
     script = Path(script).absolute()
     script.relative_to(root)
@@ -448,11 +477,27 @@ def prepare(script, args, root=ROOT, *, check=False, catalog_factory=Catalog):
         try:
             _, config = native_config(script, args, root)
             break
-        except FileNotFoundError as error:
+        except (FileNotFoundError, ValueError) as error:
+            fsq = (re.fullmatch(r'Original PT FSQ checkpoint with SHA ([0-9a-f]{64}) '
+                               r'and matching training contract is missing', str(error))
+                   if isinstance(error, ValueError) else None)
+            if isinstance(error, ValueError) and not fsq:
+                raise
             if catalog is None:
                 loader = runpy.run_path(str(root / SHARED / 'src/global_config_loader.py'))
                 catalog = catalog_factory(loader['load_global_config'](root / SHARED / 'global_config.yaml'), root)
-            items = paths_in_error('FileNotFoundError: ' + str(error), root)
+            if fsq:
+                index = requirement('dataset_DROID/hf_inputs/fsq_' + fsq[1] + '.json',
+                                    'original PT FSQ dependency index', root)
+                if index in discovered:
+                    raise
+                discovered.add(index)
+                problems = ensure([index], catalog, check=check)
+                if problems:
+                    return problems
+                items = fsq_dependency_requirements(root / index.paths[0], fsq[1], root)
+            else:
+                items = paths_in_error('FileNotFoundError: ' + str(error), root)
             unseen = [item for item in items if item not in discovered]
             if not unseen:
                 raise

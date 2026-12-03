@@ -1,10 +1,10 @@
 # DROID ordinary pi05 PT / FT
 
 These are ordinary pi05 policies: no SkillVLA bottlenecks, DP, FSQ, Predictor,
-Terminator, or skill labels are required. Both stages default to the official
-LeRobot `models/pi05_droid` weights. PT inherits the active DROID global
-dataset/group. FT has an explicit
-`dataset` override; remove that entry to inherit the global selection too.
+Terminator, or skill labels are required. PT starts from the official
+LeRobot `models/pi05_droid` weights and inherits the active global dataset/group.
+FT follows `train_skillVLA/FT/newtask_ft_common_config.yaml` for dataset/group,
+episode selection and `warm_start.pi05_checkpoint` (currently play PT100k).
 The existing LIBERO pi05 native trainer, processor saving, flow-matching loss,
 AdamW and checkpoint format are reused.
 
@@ -22,13 +22,14 @@ cd ../FT
 
 Each stage has exactly one editable YAML, `pi05_PT_config.yaml` or
 `pi05_FT_config.yaml`. `--config PATH` and `TRAIN_PI05_CONFIG` can select another
-configuration. An optional `dataset: {name: success_5k, group: without_deformable}`
-overrides the global selection for that stage. Otherwise the global name/group
-determines the converted dataset and complete episode selection.
+configuration. With `newtask_ft_common` enabled, change the shared data selection
+only in that common YAML; pi05 keeps its own batch/LR/schedule/camera/action settings.
+Standalone legacy YAMLs without this flag still accept a local `dataset` override
+or inherit the global dataset/group.
 
-Set FT `episode_ids: [0, 1]` to select two demonstrations without deleting,
-renumbering or rebuilding the corpus. Output names include an episode selection
-hash. FT `pretrained_model` can instead point to
+Set the common `dataset.episode_ids: [0, 1]` to select two demonstrations without
+deleting, renumbering or rebuilding the corpus. Output names include a selection
+hash. Standalone recipes without common inheritance can set `pretrained_model` to
 `outputs_DROID/pi05_PT/<run>/checkpoints/100000/pretrained_model`; this loads only
 the PT model weights, with a new FT optimizer, scheduler and W&B run.
 Subset runs use a separate linked-video training view and fit state/action

@@ -41,10 +41,56 @@ def test_default_pt_ft_follow_active_global_selection():
         cfg = M['load_config'](BASE / stage / f'pi05_{stage}_config.yaml')
         plan = M['resolve'](cfg)
         assert plan['stage'] == stage.lower() and plan['steps'] == total
-        assert plan['pretrained_model'].endswith('/models/pi05_droid')
+        if stage == 'PT':
+            assert plan['pretrained_model'].endswith('/models/pi05_droid')
+        else:
+            common = yaml.safe_load((BASE.parent/'train_skillVLA/FT/newtask_ft_common_config.yaml').read_text())
+            selector = common['warm_start']['pi05_checkpoint']
+            assert plan['pretrained_model'].endswith('/pi05_PT/'+selector['run']+'/checkpoints/'+selector['checkpoint']+'/pretrained_model')
+            assert plan['episode_ids'] == sorted(common['dataset']['episode_ids'])
         assert (plan['chunk_size'], plan['n_action_steps'], plan['fps']) == (15, 8, 15)
         assert plan['idle_filter']['stage'] == stage + '_PI05'
         assert not plan['missing_prerequisites']
+
+
+@pytest.mark.parametrize('ids', [[30,32,24,18,15], [30,32,24,18,15,36,20,27,31,33]])
+def test_pi05_common_shares_dataset_and_ids_without_skillvla_weights(ids):
+    common = dict(dataset=dict(name='coffee_making_v3_noops',group='all',n_episodes='all',episode_ids=ids),
+                  warm_start=dict(pi05_checkpoint=dict(run='play_pi05',checkpoint='100000'),
+                                  vsa_checkpoint='',predictor_checkpoint=''))
+    cfg = dict(stage='ft', project_root='/project', outputs_root='outputs_DROID', training={'test': True})
+    result = M['apply_common'](cfg, common)
+    assert result['dataset'] == {'name':'coffee_making_v3_noops','group':'all'}
+    assert result['ft_episode_selection']['episode_ids'] == ids
+    assert result['pretrained_model'] == '/project/outputs_DROID/pi05_PT/play_pi05/checkpoints/100000/pretrained_model'
+    assert result['training'] == cfg['training']
+    assert 'dataset' not in cfg
+    with pytest.raises(ValueError,match='only in the common'):
+        M['apply_common']({**cfg,'episode_ids':[0]},common)
+
+
+def test_pi05_common_snapshot_does_not_follow_later_live_edits(tmp_path, monkeypatch):
+    live, bundle = tmp_path/'live', tmp_path/'frozen'
+    live.mkdir();bundle.mkdir()
+    global_cfg = M['GLOBAL']['load_global_config'](BASE.parent/'global_config.yaml',resolve_dataset=False)
+    monkeypatch.setitem(M['GLOBAL'],'load_global_config',lambda *a,**kw:copy.deepcopy(global_cfg))
+    for directory in (live,bundle):
+        (directory/'global_config.yaml').write_text('{}')
+    common = dict(dataset=dict(name='coffee_making_v3_noops',group='all',episode_ids=[30,32,24,18,15]),
+                  warm_start={'pi05_checkpoint':{'run':'play_pi05','checkpoint':'100000'}})
+    path = live/'pi05_FT_config.yaml'
+    local = dict(stage='ft',newtask_ft_common='newtask_ft_common_config.yaml')
+    path.write_text(yaml.safe_dump(local))
+    (live/'newtask_ft_common_config.yaml').write_text(yaml.safe_dump(common))
+    (bundle/path.name).write_text(path.read_text())
+    M['freeze_common'](path,bundle)
+    common['dataset']['episode_ids']=[0]
+    common['warm_start']['pi05_checkpoint']['run']='changed'
+    (live/'newtask_ft_common_config.yaml').write_text(yaml.safe_dump(common))
+    frozen=M['load_config'](bundle/path.name)
+    assert frozen['ft_episode_selection']['episode_ids']==[30,32,24,18,15]
+    assert '/play_pi05/checkpoints/100000/' in frozen['pretrained_model']
+    assert M['load_config'](path)['ft_episode_selection']['episode_ids']==[0]
 
 
 def test_enabled_external_relative_actions_cannot_be_silently_dropped():

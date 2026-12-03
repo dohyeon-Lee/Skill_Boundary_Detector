@@ -22,7 +22,9 @@ droid_pi05_submit() {
   fi
   "${project}/.venv/bin/python" "$resolver" --config "$config" --prepare-inputs --check >/dev/null
   source "${shared}/snapshot_config.sh"
+  local live_config="$config"
   config="$(snapshot_config "$config")"
+  "${project}/.venv/bin/python" "$resolver" --config "$live_config" --freeze-common "$(dirname "$config")"
   local settings
   settings="$("${project}/.venv/bin/python" "$resolver" --config "$config" --shell --check)" || return
   eval "$settings"

@@ -264,3 +264,77 @@ def test_skillvla_inputs_come_from_native_common_config(part):
     assert any('dataset_filtered/' in path for item in items for path in item.paths)
     if 'FT/' in part:
         assert any('warm start' in item.reason for item in items)
+
+
+def test_droid_fsq_bootstrap_downloads_exact_provenance_before_native_loading(tmp_path, monkeypatch):
+    identity = 'b' * 64
+    index = 'dataset_DROID/hf_inputs/fsq_' + identity + '.json'
+    weights = 'outputs_DROID/FSQ/original/FSQ_epoch2000.pt'
+    contract = 'outputs_DROID/FSQ/.contracts/original.json'
+    complete = 'dataset_DROID/FSQ_dataset/source/skillset/.complete'
+    paths = [weights, contract, complete]
+    cat, calls = catalog(tmp_path, {
+        'private/data': {index: json.dumps(dict(format='sbd_droid_fsq_dependencies/v1',
+            fsq_sha256=identity, paths=paths)).encode(), complete: b''},
+        'public/weights': {weights: b'exact original weights', contract: b'original training contract'}})
+    script = tmp_path / 'workflow/submit_train.sh'
+    script.parent.mkdir()
+    script.touch()
+    loader = tmp_path / m.SHARED / 'src/global_config_loader.py'
+    loader.parent.mkdir(parents=True)
+    loader.write_text('def load_global_config(path):\n    return {}\n')
+    attempts = []
+
+    def native(*args):
+        attempts.append(True)
+        if not all((tmp_path / p).is_file() for p in paths):
+            raise ValueError(f'Original PT FSQ checkpoint with SHA {identity} and matching training contract is missing')
+        return script, {}
+
+    monkeypatch.setattr(m, 'native_config', native)
+    monkeypatch.setattr(m, 'seed_requirements', lambda *args: [])
+    monkeypatch.setattr(m, 'selected_requirements', lambda *args: [])
+    monkeypatch.setattr(m.yonsei, 'resolve_settings', lambda *args: (script, {}))
+    monkeypatch.setattr(m.yonsei, 'input_paths', lambda *args: [])
+    assert m.prepare(script, [], tmp_path, catalog_factory=lambda *args: cat) == []
+    assert len(attempts) == 2
+    assert {name for _, name in calls} == {index, *paths}
+    assert (tmp_path / complete).is_file()
+
+
+@pytest.mark.parametrize('path', [
+    'outputs_DROID/FSQ/.contracts/run.json',
+    'dataset_DROID/FSQ_dataset/source/skillset/.complete'])
+def test_provenance_dotfiles_are_valid_inputs(tmp_path, path):
+    assert m.portable(path, tmp_path) == path
+
+
+@pytest.mark.parametrize('path', [
+    'outputs_DROID/FSQ/.contracts/.secret.json', 'outputs_DROID/.env',
+    'dataset_DROID/a/.git/config', 'dataset_DROID/../.ssh/id_ed25519',
+    'outputs_DROID/other/.contracts/run.json'])
+def test_other_hidden_inputs_remain_rejected(tmp_path, path):
+    with pytest.raises(ValueError):
+        m.portable(path, tmp_path)
+
+
+@pytest.mark.parametrize('change', [
+    {'fsq_sha256': 'c' * 64}, {'paths': ['../../etc/passwd']},
+    {'paths': ['models/pi05_base']}, {'format': 'unknown'}])
+def test_fsq_index_validation(tmp_path, change):
+    identity = 'b' * 64
+    path = tmp_path / 'index.json'
+    path.write_text(json.dumps(dict(format='sbd_droid_fsq_dependencies/v1',
+        fsq_sha256=identity, paths=['outputs_DROID/FSQ/run/FSQ_epoch2000.pt'], **{}) | change))
+    with pytest.raises(ValueError):
+        m.fsq_dependency_requirements(path, identity, tmp_path)
+
+
+def test_fsq_bootstrap_does_not_hide_other_native_validation_errors(tmp_path, monkeypatch):
+    script = tmp_path / 'submit_train.sh'
+    script.touch()
+    def invalid(*args):
+        raise ValueError('PT build and checkpoint disagree about their FSQ code space')
+    monkeypatch.setattr(m, 'native_config', invalid)
+    with pytest.raises(ValueError, match='disagree'):
+        m.prepare(script, [], tmp_path)
