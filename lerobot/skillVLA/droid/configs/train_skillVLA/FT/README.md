@@ -75,7 +75,7 @@ cd lerobot/skillVLA/droid/configs/train_skillVLA/FT/VSA
 # Predictor uses FT/Predictor/submit_train.sh with the same options.
 ```
 
-VSA defaults to batch16/workers8, LR2.5e-5, warmup500, 10k steps; Predictor
+VSA defaults to batch16/workers8, LR2.5e-5, warmup500, 50k steps; Predictor
 defaults to 20k steps and inherits its PT batch size, reader/mode and codebook.
 Gradient checkpointing is false and can be changed in each component YAML.
 Global `idle_filter.FT_VSA` / `FT_PRED` select training starts only. DROID video

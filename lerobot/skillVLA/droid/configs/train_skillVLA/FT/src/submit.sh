@@ -16,6 +16,9 @@ droid_ft_submit() {
       *) forwarded+=("$1"); shift ;;
     esac
   done
+  if [[ -f "$(dirname "$config")/global_config.yaml" ]]; then
+    export SBD_GLOBAL_CONFIG="$(dirname "$config")/global_config.yaml"
+  fi
   if [[ "$component" == VSA ]]; then
     resolver="${shared}/train_skillVLA/FT/VSA/src/newtask_ft_vsa_config.py"
   elif [[ "$component" == Predictor ]]; then

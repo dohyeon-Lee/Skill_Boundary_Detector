@@ -123,6 +123,19 @@ def model_ready(path):
         return False
 
 
+def incomplete_datasets(item, root):
+    """An HF inventory can itself omit videos reached through a source symlink."""
+    missing = []
+    for relative in item.paths:
+        path = root / relative
+        if (path / 'skillvla/meta/info.json').is_file():
+            if not (path / 'FSQ.pt').is_file() or not dataset_ready(path / 'skillvla'):
+                missing.append(relative)
+        elif (path / 'meta/info.json').is_file() and not dataset_ready(path):
+            missing.append(relative)
+    return missing
+
+
 def native_config(script, args, root):
     sys.path.insert(0, str(root / 'lerobot/src'))
     path, resolver, _ = yonsei.config_and_resolver(script, args, yonsei.selectors(os.environ), root)
@@ -298,7 +311,8 @@ class Catalog:
         inventory = self.inventory(item)
         if inventory.is_file():
             rows = json.loads(inventory.read_text())
-            return bool(rows) and all(self.matches(row) for row in rows)
+            return (bool(rows) and all(self.matches(row) for row in rows)
+                    and not incomplete_datasets(item, self.root))
         for relative in item.paths:
             path = self.root / relative
             if path.is_file() and path.stat().st_size > 0:
@@ -377,7 +391,8 @@ def error_kind(error):
 def ensure(items, catalog, *, check=False):
     """Collect every missing input in a pass instead of stopping at the first one."""
     problems, rows = [], {}
-    for item in dict.fromkeys(items):
+    items = list(dict.fromkeys(items))
+    for item in items:
         try:
             if catalog.local_ready(item):
                 continue
@@ -410,6 +425,12 @@ def ensure(items, catalog, *, check=False):
                 for row, result in zip(needed, pool.map(lambda r: fetch_error(catalog, r), needed)):
                     if result:
                         problems.append(dict(paths=[row['path']], reason='다운로드 실패', status=result))
+    if not problems:
+        for item in items:
+            missing = incomplete_datasets(item, catalog.root)
+            if missing:
+                problems.append(dict(paths=missing, reason=item.reason,
+                    status='데이터셋 불완전: 메타데이터가 참조하는 data/video 또는 FSQ 파일 누락; 학습 미제출'))
     return problems
 
 

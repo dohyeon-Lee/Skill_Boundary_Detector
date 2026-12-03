@@ -83,7 +83,7 @@ has a 15-step prediction horizon. We preserve that interface and horizon:
   normalizer tensors; the bare official download has none and is rejected in
   that mode. Resume always retains its saved statistics.
 - PT: batch16/workers12, LR2.5e-5, constant after warmup1000, 100k steps, 10k saves.
-  FT: batch16/workers4, LR2.5e-5, warmup500, 10k steps, 1k saves. These defaults
+  FT: batch16/workers4, LR2.5e-5, warmup500, 50k steps, 1k saves. These defaults
   follow the project's LIBERO runs, not a claim to reproduce PI's pretraining.
 - VLM, vision and Expert are all trainable; no LoRA. Gradient checkpointing is
   initially false, or can be set to true / `{expert: false, llm: true, vision: false}`.
@@ -100,7 +100,7 @@ SHA-checked mask cache and transfers that cache, not the original raw H5 tree.
 ## Saves and safety
 
 Outputs are `outputs_DROID/pi05_PT/<run>` / `outputs_DROID/pi05_FT/<run>`.
-Latest1 plus PT50k/100k or FT3k/5k/10k are retained, using LIBERO's pi05 retention
+Latest1 plus PT50k/100k or FT3k/5k/10k/50k are retained, using LIBERO's pi05 retention
 only after a complete native save. Model, processors, optimizer, scheduler and
 RNG are saved together. Reinvoking the same run resumes the newest verified
 full-state checkpoint and W&B history; warmup and optimizer are not restarted.

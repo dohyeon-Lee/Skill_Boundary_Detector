@@ -16,6 +16,9 @@ droid_pi05_submit() {
       *) echo "Unknown DROID pi05 option: $1" >&2; return 2 ;;
     esac
   done
+  if [[ -f "$(dirname "$config")/global_config.yaml" ]]; then
+    export SBD_GLOBAL_CONFIG="$(dirname "$config")/global_config.yaml"
+  fi
   if [[ "$dry" == true ]]; then
     "${project}/.venv/bin/python" "$resolver" --config "$config"
     return

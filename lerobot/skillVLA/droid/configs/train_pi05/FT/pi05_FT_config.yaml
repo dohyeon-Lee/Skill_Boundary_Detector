@@ -11,9 +11,9 @@ training:
   dataloader: {batch_size: 16, workers: 4}
   optimizer: {base_lr: 2.5e-5}
   gradient_checkpointing: false
-  schedule: {steps: 10000, lr_mode: warmup_constant, warmup_steps: 500, log_every: 100, save_every: 1000}
+  schedule: {steps: 50000, lr_mode: warmup_constant, warmup_steps: 500, log_every: 100, save_every: 1000}
   keep_checkpoints: 1
-  protect_checkpoints: [3000, 5000, 10000]
+  protect_checkpoints: [3000, 5000, 10000, 50000]
 
 logging:
   wandb: {enable: true, project: DROID_pi05_FT}

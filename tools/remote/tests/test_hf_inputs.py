@@ -57,7 +57,7 @@ def catalog(tmp_path, files):
 
 def test_downloads_exact_inputs_and_reuses_verified_inputs_offline(tmp_path):
     prefix = 'dataset_filtered/example'
-    wanted = {prefix + '/meta/info.json': b'{}', prefix + '/video.mp4': b'video'}
+    wanted = {prefix + '/manifest.json': b'{}', prefix + '/video.mp4': b'video'}
     cat, calls = catalog(tmp_path, {'private/data': {**wanted, 'dataset_filtered/unrelated/huge': b'no'}})
     item = m.Requirement((prefix,), 'training dataset')
     assert m.ensure([item, item], cat) == []
@@ -338,3 +338,53 @@ def test_fsq_bootstrap_does_not_hide_other_native_validation_errors(tmp_path, mo
     monkeypatch.setattr(m, 'native_config', invalid)
     with pytest.raises(ValueError, match='disagree'):
         m.prepare(script, [], tmp_path)
+
+
+def _one_episode_artifact(root):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    prefix = 'dataset_DROID/skillvla/test/run'
+    dataset = root / prefix / 'skillvla'
+    meta = dataset / 'meta/episodes/chunk-000'
+    meta.mkdir(parents=True)
+    (dataset / 'meta/info.json').write_text(json.dumps(dict(total_episodes=1, total_frames=2,
+        data_path='data/chunk-{chunk_index:03d}/file-{file_index:03d}.parquet',
+        video_path='videos/{video_key}/chunk-{chunk_index:03d}/file-{file_index:03d}.mp4',
+        features={'image': dict(dtype='video')})))
+    (dataset / 'meta/stats.json').write_text('{}')
+    pq.write_table(pa.table({'episode_index': [0], 'length': [2], 'data/chunk_index': [0],
+        'data/file_index': [0], 'videos/image/chunk_index': [0], 'videos/image/file_index': [0]}),
+        meta / 'file-000.parquet')
+    data = dataset / 'data/chunk-000/file-000.parquet'
+    data.parent.mkdir(parents=True)
+    data.write_bytes(b'frames')
+    (dataset.parent / 'FSQ.pt').write_bytes(b'codebook')
+    return prefix, {p.relative_to(root).as_posix(): p.read_bytes()
+                    for p in (root / prefix).rglob('*') if p.is_file()}
+
+
+def test_incomplete_remote_dataset_cannot_pass_after_downloading_its_inventory(tmp_path):
+    prefix, files = _one_episode_artifact(tmp_path / 'source')
+    cat, _ = catalog(tmp_path / 'consumer', {'private/data': files})
+    cat.root.mkdir()
+    item = m.Requirement((prefix,), 'FT artifact')
+    errors = m.ensure([item], cat)
+    assert any('데이터셋 불완전' in e['status'] for e in errors)
+    assert cat.inventory(item).is_file()
+    # Hashing every file in an incomplete published inventory does not make it complete.
+    assert cat.local_ready(item) is False
+    assert m.ensure([item], cat, check=True)
+
+
+def test_previously_cached_incomplete_inventory_downloads_newly_published_videos(tmp_path):
+    prefix, files = _one_episode_artifact(tmp_path / 'source')
+    cat, calls = catalog(tmp_path / 'consumer', {'private/data': files})
+    cat.root.mkdir()
+    item = m.Requirement((prefix,), 'FT artifact')
+    assert m.ensure([item], cat)
+    video = prefix + '/skillvla/videos/image/chunk-000/file-000.mp4'
+    cat.api.files['private/data'][video] = b'referenced source video'
+    cat.cache.clear()
+    assert m.ensure([item], cat) == []
+    assert calls[-1] == ('private/data', video)
+    assert cat.local_ready(item) is True

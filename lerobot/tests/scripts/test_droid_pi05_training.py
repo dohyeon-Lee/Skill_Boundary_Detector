@@ -37,7 +37,7 @@ def prepared(source, tmp_path):
 
 
 def test_default_pt_ft_follow_active_global_selection():
-    for stage, total in [('PT', 100000), ('FT', 10000)]:
+    for stage, total in [('PT', 100000), ('FT', 50000)]:
         cfg = M['load_config'](BASE / stage / f'pi05_{stage}_config.yaml')
         plan = M['resolve'](cfg)
         assert plan['stage'] == stage.lower() and plan['steps'] == total
