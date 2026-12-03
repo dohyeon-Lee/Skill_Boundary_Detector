@@ -788,6 +788,10 @@ class SkillExpertConfig(PreTrainedConfig):
     # All other modules retain the default frozen-core FT contract; gradients
     # through the frozen Expert still reach the trainable visual bridge/Cond.
     newtask_ft_freeze_expert: bool = False
+    # Independent pi05 planner ablation: train only the prefix/fullskill
+    # transformer layers and fullskill I/O/heads. Freeze the action suffix,
+    # action head, final Expert norm and shared route input projections.
+    newtask_ft_train_skill_prefix_only: bool = False
     # Train only transformer layers that actually read visual bottleneck tokens
     # and the action output projection. Other Expert inputs/norm stay frozen.
     newtask_ft_train_bridge_layers_and_head: bool = False
@@ -1102,6 +1106,16 @@ class SkillExpertConfig(PreTrainedConfig):
         is_arch8 = is_arch8_1 or is_arch8_2
         is_layerwise = is_arch3 or is_arch4 or is_arch5 or is_arch6 or is_arch7 or is_arch8 or is_wrist_end_pose or is_arch13
         is_visual_bottleneck = is_arch1 or is_arch2
+        if self.newtask_ft_train_skill_prefix_only:
+            if (
+                not self.newtask_ft_enabled or not self.uses_independent_skill_planner
+                or self.skillvla_backbone != "pi05" or self.newtask_joint_enabled
+                or self.newtask_ft_freeze_expert or self.newtask_ft_freeze_skill_core
+                or self.newtask_ft_train_bridge_layers_and_head
+                or self.newtask_ft_unfreeze_skill_layers or self.newtask_ft_full_unfreeze
+                or self.newtask_ft_unfreeze_action_head
+            ):
+                raise ValueError("newtask_ft_train_skill_prefix_only requires standalone pi05 independent-planner FT with the action head frozen and no other Expert freezing modes.")
         if self.newtask_ft_train_bridge_layers_and_head:
             if (
                 not self.newtask_ft_enabled or self.newtask_joint_enabled

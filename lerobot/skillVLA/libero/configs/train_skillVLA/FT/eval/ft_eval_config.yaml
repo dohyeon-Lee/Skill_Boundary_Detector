@@ -41,7 +41,9 @@ terminator:
   gt_termination_min_fraction: 0.5
   immediate_replan_on_skill_end: true
   min_skill_steps: 5
-  reject_same_skill_transition: true
+  # Consecutive segments may share an FSQ code while having distinct UV/start
+  # proprio targets. Every accepted termination boundary starts a new segment.
+  reject_same_skill_transition: false
   max_skill_length: 200
 
 video:

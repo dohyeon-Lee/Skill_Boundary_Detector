@@ -38,6 +38,21 @@ def test_allocation_cgroup_remapped_index():
     assert devices[0]["uuid"] == "GPU-mine"
 
 
+def test_multi_gpu_cgroup_indices_keep_distinct_allocations():
+    csv = "0, GPU-first, L40S, 1024, 1024, 2048\n1, GPU-second, L40S, 512, 1536, 2048"
+    first = sample_local({"SLURM_JOB_GPUS": "2,4"}, lambda _: csv)
+    second = sample_local({"SLURM_JOB_GPUS": "5-6"}, lambda _: csv.replace("GPU-", "GPU-other-"))
+    assert [(row["visible_index"], row["index"], row["uuid"]) for row in first] == [
+        (0, 2, "GPU-first"), (1, 4, "GPU-second")]
+    assert {row["index"] for row in first}.isdisjoint(row["index"] for row in second)
+
+
+def test_multi_gpu_unfiltered_nvml_sample_is_not_remapped():
+    devices = sample_local({"SLURM_JOB_GPUS": "2,4"}, lambda _: CSV)
+    assert [row["index"] for row in devices] == [0, 6]
+    assert all("visible_index" not in row for row in devices)
+
+
 def test_collector_uses_original_allocation_without_ssh(tmp_path, monkeypatch):
     monkeypatch.setattr(module, "TELEMETRY", tmp_path)
     monkeypatch.setenv("SLURM_JOB_ID", "123")

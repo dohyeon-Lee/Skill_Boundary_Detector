@@ -1,0 +1,29 @@
+# Candidate shared state-only DP recipe. No training submitted by preparation.
+target_dataset: calvin_ABC_play_third_seed42
+dp_vision: state
+dp_proprio_grounding: episode_start_xyz
+dp_unet_size: small
+dp_amp: false
+dp_lr_scheduler: constant
+dp_history_encoder: transformer
+dp_history_encoder_dim: 128
+dp_relative: false  # original CALVIN rel_actions already specify delta EEF commands
+dp_action_sequence_mode: future_only
+dp_n_obs_steps: 60              # DROID's 2-second history at CALVIN 30 Hz
+dp_future_action_horizon: 36    # DROID's 1.2-second future at CALVIN 30 Hz
+dp_policy_name: '{target_dataset}{dp_vision_suffix}{dp_proprio_grounding_suffix}_{dp_action_sequence_mode}_obs{dp_n_obs_steps}_future{dp_future_action_horizon}{dp_history_encoder_suffix}{dp_lr_scheduler_suffix}{dp_unet_suffix}'
+dp_checkpoint: '10000'
+dp_overwrite_output: false
+train_DP: true
+dp_base_config: skillVLA/libero/configs/train_skills/DP/src/train_dp_base.yaml
+dp_steps: 100000
+dp_batch_size: 64
+dp_seed: 42
+dp_num_workers: 8
+dp_save_freq: 10000
+dp_log_freq: 200
+dp_eval_freq: 0
+dp_gres: gpu:1
+dp_cpus_per_task: 16
+dp_mem: 64G
+dp_time: '48:00:00'

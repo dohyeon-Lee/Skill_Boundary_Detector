@@ -1,0 +1,14 @@
+# Recipe only until the CALVIN spatial build and 7D target contracts are validated.
+skillvla_backbone: pi05
+dataset:
+  skillvla_root: skillvla
+  source: calvin_ABC_play_third_seed42
+  run: ''
+warm_start:
+  pi_base: models/pi05_base
+  tokenizer: models/paligemma-3b-pt-224-tokenizer
+transition_randomization:
+  enabled: true
+  percent: 25
+  distribution: half_normal
+  preserve_gripper: true

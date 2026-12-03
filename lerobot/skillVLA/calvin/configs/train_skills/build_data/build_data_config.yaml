@@ -1,0 +1,27 @@
+# Candidate SBD recipe; choose a completed CALVIN DP checkpoint before building.
+target_dataset: calvin_ABC_play_third_seed42
+dp_run_name: calvin_ABC_play_third_seed42_grounded_future_only_obs60_future36_transformer_constLR_small
+dp_checkpoint: '10000'
+skillset_mode: gaussian_x0hat
+skillset_dn_step: 7
+skillset_replan_interval: 5
+skillset_probe_count: 96
+skillset_n_gmm: 5
+skillset_score_power: 1
+skillset_boundary_threshold_mode: global_mean
+skillset_boundary_threshold_scale: 1.0
+skillset_action_mode: dataset
+skillset_gripper_mode: discrete
+skillset_gripper_indices: [-1]
+initial_mask: false
+skillset_terminal_mask_frames: 36
+skillset_min_skill_len: 15
+skillset_min_skills: 1
+skillset_nms_dist: 23
+skillset_smooth_window: 13
+skillset_savgol_polyorder: 10
+skillset_pca_variance: 0.95
+fsq_dataset_root: FSQ_dataset
+fsq_inputs_name: FSQ_inputs
+skillset_name: skillset
+skillset_output_suffix: pow1_imask0_tmask36

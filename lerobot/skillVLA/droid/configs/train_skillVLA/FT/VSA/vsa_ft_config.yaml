@@ -1,0 +1,18 @@
+newtask_ft_common: true
+stage1_component: VSA
+mode: ft
+adaptation:
+  variant: ""                 # choose: frozen_expert | action_suffix | skill_route | full_unfreeze | frozen_skill_core | skill_prefix | bridge_head
+  skill_flow_loss: true         # B-spline loss for the current DROID PT; action_suffix requires false
+  visual_aux_loss: true
+  termination_loss: true
+training:
+  dataloader: {batch_size: 16, workers: 8, prefetch_factor: 4, persistent_workers: true, multiprocessing_context: spawn, gpus: 1}
+  optimizer: {base_lr: 2.5e-5}
+  gradient_checkpointing: false
+  schedule: {steps: 10000, lr_mode: warmup_constant, warmup_steps: 500, log_every: 100, save_every: 1000}
+  keep_checkpoints: 1
+  protect_checkpoints: [3000, 5000, 10000]
+logging:
+  wandb: {enable: true, project: DROID_SkillVLA_FT}
+slurm: {gres: 'gpu:1', cpus: 16, memory: 192G, time: '48:00:00'}

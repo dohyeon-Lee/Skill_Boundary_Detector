@@ -38,6 +38,31 @@ def test_shared_v3_video_has_episode_offset_and_rejects_misalignment(tmp_path):
         M['video_source'](tmp_path, info, meta, 'cam')
 
 
+def test_ft_target_movie_reads_saved_build_without_pt_training_or_vsa_weights(tmp_path,monkeypatch):
+    import json,yaml
+    run=tmp_path/'coffee_ft';meta=run/'skillvla/meta';meta.mkdir(parents=True)
+    (meta/'info.json').write_text(json.dumps({'skill_spatial_state_key':'observation.states.ee_state',
+        'skill_target_image_size':224}))
+    (meta/'stats.json').write_text(json.dumps({'observation.states.ee_state':{
+        'q01':[-1.,-2.,-3.,0.,0.,0.],'q99':[1.,2.,3.,0.,0.,0.]}}))
+    for name in ('skill_focus_uv.npz','skill_latents.npz'):
+        (run/name).touch()
+    (run/'build_verified.json').write_text(json.dumps({'verified':True}))
+    config=tmp_path/'movie.yaml';config.write_text(yaml.safe_dump({'ft_common_config':'common.yaml','episode_id':0}))
+    def resolver(path):
+        if str(path).endswith('droid/configs/train_skills/src/train_skills_config.py'):
+            return {'load_config':lambda p:{'ft_common':str(p)}}
+        if str(path).endswith('FT/src/data.py'):
+            return {'plan':lambda cfg:{'output':str(run)}}
+        raise AssertionError('Preview must not load a PT training/VSA configuration')
+    monkeypatch.setattr(runpy,'run_path',resolver)
+    plan=M['settings'](config)
+    assert plan['dataset']==run/'skillvla' and plan['episode']==0
+    assert plan['size']==224 and plan['grid']==16
+    np.testing.assert_array_equal(plan['q01'],[-1.,-2.,-3.])
+    np.testing.assert_array_equal(plan['q99'],[1.,2.,3.])
+
+
 def test_video_switches_goal_on_exclusive_boundary_and_flashes(monkeypatch):
     source = ROOT / 'lerobot/skillVLA/droid/configs/train_skillVLA/build_data/eval/src'
     monkeypatch.syspath_prepend(str(source))

@@ -44,6 +44,9 @@ SBATCH_ARGS=(
   --mem="${TRAIN_MEM}"
   --time="${TRAIN_TIME}"
 )
+if [ -n "${NEWTASK_FT_VSA_JOB_NAME:-}" ]; then
+  SBATCH_ARGS+=(--job-name="${NEWTASK_FT_VSA_JOB_NAME}")
+fi
 if [ -n "${TRAIN_NODELIST}" ]; then
   SBATCH_ARGS+=(--nodelist="${TRAIN_NODELIST}")
 fi
@@ -51,13 +54,15 @@ if [ -n "${TRAIN_EXCLUDE_NODES}" ]; then
   SBATCH_ARGS+=(--exclude="${TRAIN_EXCLUDE_NODES}")
 fi
 
-cd "${SCRIPT_DIR}"
+cd "${NEWTASK_FT_VSA_SUBMIT_DIR:-${SCRIPT_DIR}}"
 mkdir -p logs
 echo "Submit NewTask FT VSA (${ARCHITECTURE_LABEL})"
 echo "  warm start: ${VSA_CHECKPOINT_PATH}"
 echo "  dataset   : ${SKILLVLA_DATASET_DIR}"
 if [ "${FREEZE_EXPERT}" = true ]; then
   echo "  trainable : Cond + bottleneck + bridge + auxiliaries; ALL Expert layers frozen; DINO frozen=${FREEZE_VISION_ENCODER}"
+elif [ "${TRAIN_SKILL_PREFIX_ONLY:-false}" = true ]; then
+  echo "  trainable : first ${TRAINABLE_EXPERT_LAYERS} Expert layers + fullskill I/O/heads, Cond + bottleneck + bridge + auxiliaries; action suffix/head frozen"
 elif [ "${TRAIN_BRIDGE_LAYERS_AND_HEAD:-false}" = true ]; then
   echo "  trainable : actual vision-connected Expert layers + action output head, Cond + bottleneck + bridge + auxiliaries; DINO frozen=${FREEZE_VISION_ENCODER}"
 elif [ "${FREEZE_SKILL_CORE:-false}" = true ]; then

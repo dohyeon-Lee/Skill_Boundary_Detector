@@ -105,14 +105,23 @@ def _merge_global(config_path: Path, cfg: dict[str, Any]) -> dict[str, Any]:
         cfg = runpy.run_path(str(modes))["configure_data_mode"](cfg)
     if cfg.get("workflow_domain") == "droid":
         root = next(p for p in Path(__file__).resolve().parents if (p / 'lerobot/src/lerobot').is_dir())
+        choice = cfg.get('dataset', {})
+        if 'name' in choice or 'group' in choice:
+            cfg['droid_dataset'] = {**cfg['droid_dataset'],
+                                    **{k: choice[k] for k in ('name', 'group') if k in choice}}
         cfg = runpy.run_path(str(root / 'lerobot/skillVLA/droid/configs/src/dataset_registry.py'))['configure'](cfg)
         _droid_groups()["definition"](cfg)
         if cfg.get('stage1_component'):
             cfg.setdefault('dataset', {}).setdefault('source', cfg['target_dataset'])
-            cfg.setdefault('architecture', {}).setdefault('chunk_size', cfg['vla_chunk_size'])
+            if str(cfg.get('mode', 'pt')).lower() != 'ft':
+                cfg.setdefault('architecture', {}).setdefault('chunk_size', cfg['vla_chunk_size'])
+            else:
+                cfg = runpy.run_path(str(root / 'lerobot/skillVLA/droid/configs/train_skillVLA/FT/src/adaptation.py'))['configure'](cfg)
+                if any(key in cfg['dataset'] for key in ('pca_source','mean_source')):
+                    cfg = runpy.run_path(str(root / 'lerobot/skillVLA/droid/configs/train_skillVLA/FT/src/data.py'))['materialized_config'](cfg)
             cfg.setdefault('execution', {}).setdefault('action_steps', cfg['vla_replan_steps'])
             if not str(cfg['dataset'].get('run', '')).strip():
-                raise ValueError('Select dataset.run in DROID PT/stage1_common_config.yaml after building SkillVLA data')
+                raise ValueError('Select dataset.run in the DROID shared PT/FT YAML after building SkillVLA data')
     if cfg.get("stage1_component"):
         from skillvla_backend import prepare
         cfg = prepare(cfg, config_path)
@@ -313,6 +322,9 @@ def apply_droid_training_group(config, settings, dataset_dir, *, run_key, output
     stage = phase + '_' + {'Predictor': 'PRED', 'Terminator': 'TERM', 'VSA': 'VSA'}[component]
     settings['droid_idle_filter'] = json.dumps(dict(workflow_domain='droid', stage=stage,
         idle_filter={stage: config.get('idle_filter', {}).get(stage, False)}), separators=(',', ':'))
+    settings['dataset_staging_dereference'] = True
+    if config.get('ft_reference_inputs'):
+        settings['ft_reference_inputs'] = config['ft_reference_inputs']
     if not _droid_groups()['suffix'](config):
         return settings
     groups = _droid_groups()

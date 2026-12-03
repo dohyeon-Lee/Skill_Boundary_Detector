@@ -1,0 +1,8 @@
+# CALVIN play PT; D language-conditioned FT is a separate future dataset.
+server: auto
+workflow_domain: calvin
+dataset_root: dataset_CALVIN
+outputs_root: outputs_CALVIN
+target_dataset: calvin_ABC_play_third_seed42
+calvin_fps: 30
+language_prompt: Interact with objects

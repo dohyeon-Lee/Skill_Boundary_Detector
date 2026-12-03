@@ -62,6 +62,79 @@ def _trainable(model: nn.Module) -> set[str]:
     return {name.split(".weight")[0].split(".bias")[0] for name, p in model.named_parameters() if p.requires_grad}
 
 
+def test_skill_prefix_ft_updates_prefix_and_fullskill_head_but_preserves_action_route():
+    from lerobot.datasets.factory import _newtask_ft_skips_skill_flow as dataset_rule
+    from lerobot.policies.skill_expert.modeling_skill_expert import newtask_ft_skips_skill_flow
+
+    torch.manual_seed(42)
+    model = _Model(depth=18)
+    plan_modules = ("bspline_source_norm", "bspline_plan_projection", "bspline_noise_input", "bspline_proprio_head")
+    for name in plan_modules:
+        setattr(model, name, nn.Linear(2, 2))
+    config = SimpleNamespace(
+        newtask_ft_enabled=True, visual_bridge_last_n_layers=9,
+        uses_independent_skill_planner=True, uses_bspline_plan=True,
+        newtask_ft_train_skill_prefix_only=True, newtask_ft_skill_flow_loss=True,
+    )
+    before = {name: p.detach().clone() for name, p in model.named_parameters()}
+    report = apply_newtask_ft_freeze(model, config)
+    assert report == {"frozen_expert_layers": 9, "trainable_expert_layers": 9, "action_head_trainable": 0}
+    assert not newtask_ft_skips_skill_flow(config)
+    assert not dataset_rule(config)
+    for index, layer in enumerate(model.gemma_expert.model.layers):
+        assert all(p.requires_grad == (index < 9) for p in layer.parameters())
+    for name in (*plan_modules, "cond_encoder", "visual_bridge_attention", "termination_head"):
+        assert all(p.requires_grad for p in getattr(model, name).parameters())
+    for name in ("action_in_proj", "action_out_proj", "time_mlp_in", "time_mlp_out", "skill_proj", "bridge_proprio_condition"):
+        assert not any(p.requires_grad for p in getattr(model, name).parameters())
+    assert not any(p.requires_grad for p in model.gemma_expert.model.norm.parameters())
+
+    # Fullskill gradients must reach prefix layers and its output head.
+    hidden = model.bspline_noise_input(torch.randn(4, 2))
+    for layer in model.gemma_expert.model.layers[:9]:
+        hidden = hidden + layer(hidden)
+    plan = model.bspline_plan_projection(model.bspline_source_norm(hidden))
+    fullskill = model.bspline_proprio_head(plan)
+    # Action loss still backpropagates through its frozen suffix/head.
+    for layer in model.gemma_expert.model.layers[9:]:
+        hidden = hidden + layer(hidden)
+    action = model.action_out_proj(model.gemma_expert.model.norm(hidden))
+    optimizer = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=0.001)
+    (fullskill.square().mean() + action.square().mean()).backward()
+    assert model.gemma_expert.model.layers[0].weight.grad.abs().sum() > 0
+    assert model.bspline_proprio_head.weight.grad.abs().sum() > 0
+    optimizer.step()
+    for name, p in model.named_parameters():
+        if not p.requires_grad:
+            assert p.grad is None
+            torch.testing.assert_close(p, before[name], rtol=0, atol=0)
+
+
+@pytest.mark.parametrize("flag", ["newtask_ft_freeze_expert", "newtask_ft_freeze_skill_core",
+                                  "newtask_ft_train_bridge_layers_and_head", "newtask_ft_unfreeze_action_head",
+                                  "newtask_ft_unfreeze_skill_layers", "newtask_ft_full_unfreeze", "newtask_joint_enabled"])
+def test_skill_prefix_ft_rejects_conflicting_modes(flag):
+    with pytest.raises(ValueError, match="train_skill_prefix_only"):
+        apply_newtask_ft_freeze(_Model(depth=18), SimpleNamespace(
+            visual_bridge_last_n_layers=9, uses_independent_skill_planner=True,
+            newtask_ft_train_skill_prefix_only=True, **{flag: True},
+        ))
+
+
+def test_skill_prefix_ft_checkpoint_roundtrip(tmp_path):
+    from lerobot.configs.policies import PreTrainedConfig
+    from test_stage1_vsa import _skill_config
+
+    config = _skill_config("uv_bspline_denoising_dualbottleneck_pi05vlm_9_9_noproprio_termbn_detach",
+                           visual_bridge_last_n_layers=9,
+                           newtask_ft_enabled=True, newtask_ft_train_skill_prefix_only=True)
+    config.save_pretrained(tmp_path)
+    restored = PreTrainedConfig.from_pretrained(tmp_path)
+    assert restored.newtask_ft_train_skill_prefix_only
+    assert not restored.newtask_ft_unfreeze_action_head
+    assert not restored.newtask_ft_unfreeze_skill_layers
+
+
 @pytest.mark.parametrize("connections", [(17,), (0, 17), tuple(range(18))])
 def test_bridge_head_ft_uses_actual_sparse_connections_not_input_split(connections):
     model = _Model(depth=18)
@@ -162,7 +235,7 @@ def test_bridge_head_config_rejects_conflicting_modes(overrides):
 
     options = {"newtask_ft_enabled": True, "newtask_ft_train_bridge_layers_and_head": True,
                "newtask_ft_skill_flow_loss": False, **overrides}
-    with pytest.raises(ValueError, match="train_bridge_layers_and_head"):
+    with pytest.raises(ValueError, match="train_bridge_layers_and_head|not Joint co-training"):
         config_for("vanila_last_pi05vlm", **options)
 
 
@@ -496,6 +569,7 @@ def test_joint_terminator_loss_cannot_backpropagate_to_predictor_outputs() -> No
     nn.Module.__init__(policy)
     policy.model = _IsolatedJointModel()
     policy.config = SimpleNamespace(
+        uses_detached_termination_bottleneck=False,
         newtask_joint_enabled=True,
         newtask_joint_terminator_enabled=True,
         terminator_start_proprio=False,

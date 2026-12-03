@@ -35,6 +35,10 @@ def load_config(path):
     if global_path is None:
         raise FileNotFoundError('DROID config requires its live or frozen global_config.yaml')
     config = {**GLOBAL['load_global_config'](global_path, resolve_dataset=False), **local}
+    choice = local.get('dataset', {})
+    if 'name' in choice or 'group' in choice:
+        config['droid_dataset'] = {**config['droid_dataset'],
+                                   **{k: choice[k] for k in ('name', 'group') if k in choice}}
     config = DATASETS['configure'](config)
     GROUPS['definition'](config)
     FILTER['validate_settings'](config)

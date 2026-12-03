@@ -1,0 +1,71 @@
+model_defaults:
+  focus_source: predictor
+  pose_source: auto
+  expert_xyz_source: auto
+models:
+- model_dir: bs16_libero_90_full_full_FSQ333_contrastive_2000_pt_grounded_UV_run183aa3fa81_noproprio_termbn_detach_vlmtermGT_k10_s1_pw2_w1_vlast9_base_100k_libero_10_selected_ep1_fae25345d976_ft_bs16_frozenexpert_skillbspline_ep1_pertask
+  checkpoint: '003000'
+  label: nogrip_id16_FT3k_Pred20k
+  external_predictor_model: bs16_FSQ333_contrastive_2000_ft_grounded_libero_90_full_full_libero_10_selected_ep1_fae25345d976_predictor_uv_fullvlm_mode2_ep1_pertask_uvclip_lab
+  external_predictor_checkpoint: '020000'
+  skill_source: external
+  advance_mode: own
+  end_mode: termination
+output_name: lab8_3k_id16_nogrip_r10_th05
+resume: true
+target_task: libero_10
+gt_dataset:
+  skillvla_root: skillvla
+  source: libero_10_selected_ep1_fae25345d976
+  run: FSQ333_contrastive_2000_ft_grounded
+task_ids:
+- 0
+- 1
+- 2
+- 3
+- 4
+- 5
+- 6
+- 7
+- 8
+- 9
+n_episodes: 10
+oracle:
+  episode_exact: false
+  repeat_episodes: false
+  broadcast_single_episode: false
+eval_num_gpus: 1
+eval_max_workers_per_gpu: 1
+eval_batch_size: 1
+max_parallel_tasks: 1
+n_action_steps: 10
+terminator:
+  end_mode: termination
+  end_threshold: 0.5
+  gt_termination_min_fraction: 0.5
+  immediate_replan_on_skill_end: true
+  min_skill_steps: 5
+  reject_same_skill_transition: true
+  max_skill_length: 200
+video:
+  raw: true
+  record_skill_transitions: true
+  max_per_task: 1
+  frame_stride: 4
+  fps: 10
+  grid_columns: 1
+  fullskill_overlay: true
+  presentation: true
+  presentation_size: 768
+  presentation_tint_alpha: 0.2
+skill_html: true
+skill_html_train_samples: 5
+logging:
+  wandb:
+    enable: false
+    project: VLA_NewTask_FT_eval
+slurm:
+  cpus: 16
+  memory: 128G
+  time: '3:00:00'
+seed: 1000

@@ -1,0 +1,22 @@
+stage1_common: true
+stage1_component: VSA
+architecture:
+  name: UV_Bspline_denoising_dualbottleneck_pi05vlm_9_9_noproprio_termbn_detach
+  attention_backend: eager
+  chunk_size: 30
+  plan_state_dim: 7
+  visual_bottleneck_tokens: 100
+  visual_bridge_last_n_layers: 9
+  spatial_loss_weight: 0.1
+execution: {action_steps: 15}
+vision: {top_crop: {enabled: false, zoom: 1.1}}
+bspline: {tokens: 30, weight: 1.0, gripper_action: false}
+vlm_termination: {enabled: true, start_proprio: false, loss_weight: 1.0, target_sigma: 1.0, positive_weight: 2.0, post_end_steps: 15, proprio_conditioning: none}
+mask_actions_after_skill_end: true
+training:
+  dataloader: {batch_size: 16, workers: 8, prefetch_factor: 4, gpus: 1}
+  optimizer: {base_lr: 2.5e-5}
+  gradient_checkpointing: {action_expert: false, skill_planner: false, vlm: false, vision: false}
+  schedule: {steps: 100000, lr_mode: warmup_constant, warmup_steps: 1000, log_every: 100, save_every: 10000}
+logging: {wandb: {enable: true, project: CALVIN_SkillVLA_PT}}
+slurm: {gres: 'gpu:1', cpus: 16, memory: 128G, time: '48:00:00'}

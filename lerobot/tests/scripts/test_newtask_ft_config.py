@@ -73,6 +73,26 @@ def test_vsa_dataloader_spawn_settings(tmp_path):
         VSA.build_settings(config)
 
 
+def test_skill_prefix_ft_resolver_preserves_losses_and_freezes_action_head(tmp_path):
+    config = _vsa_setup(tmp_path, label="uv_bspline_denoising_dualbottleneck_pi05vlm_9_9_noproprio_termbn_detach")
+    path = tmp_path / config["warm_start"]["vsa_checkpoint"] / "config.json"
+    source = json.loads(path.read_text())
+    source["visual_bridge_last_n_layers"] = 9
+    path.write_text(json.dumps(source))
+    config["adaptation"] = {"train_skill_prefix_only": True, "skill_flow_loss": True}
+    settings = VSA.build_settings(config)
+    assert settings["train_skill_prefix_only"] and settings["trainable_expert_layers"] == 9
+    assert not settings["unfreeze_action_head"] and not settings["unfreeze_skill_layers"]
+    assert settings["skill_flow_loss"] and settings["skill_flow_active"] and settings["visual_aux_loss"]
+    assert "_skillprefix_skillbspline" in settings["run_name"]
+    assert json.loads(path.read_text()) == source
+    for conflict in ("freeze_expert", "freeze_skill_core", "full_unfreeze", "train_bridge_layers_and_head"):
+        config["adaptation"][conflict] = True
+        with pytest.raises(ValueError, match="train_skill_prefix_only"):
+            VSA.build_settings(config)
+        del config["adaptation"][conflict]
+
+
 def _vsa_setup(tmp_path: Path, *, label="arch13_skill", **dataset_kwargs) -> dict:
     pt_run = _dataset(tmp_path, "pt_source", "FSQ333_pt")
     _dataset(tmp_path, "new_task", "FSQ333_ft", **dataset_kwargs)
@@ -262,7 +282,7 @@ def test_vsa_launcher_passes_archive_settings_on_fresh_and_resumed_runs(resume, 
     env.pop("KEEP_CHECKPOINTS", None)
     env.pop("PROTECT_CHECKPOINTS", None)
     env['GRADIENT_CHECKPOINTING'] = str(checkpointing).lower()
-    env.update(NUM_WORKERS='8', DATALOADER_PREFETCH_FACTOR='4',
+    env.update(BATCH_SIZE='16', NUM_WORKERS='8', DATALOADER_PREFETCH_FACTOR='4',
                DATALOADER_PERSISTENT_WORKERS='false')
     if archive_enabled:
         env.update(CHECKPOINT_ARCHIVE="scratch2", KEEP_CHECKPOINTS="1")
@@ -273,6 +293,7 @@ def test_vsa_launcher_passes_archive_settings_on_fresh_and_resumed_runs(resume, 
     )
     assert result.stdout.split("\0")[:-1] == [
         initial,
+        "--batch_size=16",
         "--num_workers=8",
         "--dataloader_persistent_workers=false",
         "--dataloader_prefetch_factor=4",
@@ -421,7 +442,8 @@ def _aux_setup(tmp_path: Path, component: str, **dataset_kwargs) -> dict:
     }
     predictor = _checkpoint(
         tmp_path, "skillVLA_stage1/Predictor", "p",
-        {**common, "train_skill_predictor": True, **AUX._predictor_contract({})},
+        {**common, "train_skill_predictor": True,
+         **AUX._predictor_contract({'skill_predictor': {'spatial_target': 'uv'}})},
     )
     terminator = _checkpoint(
         tmp_path, "skillVLA_stage1/Terminator", "t",
@@ -605,6 +627,35 @@ def test_aux_can_skip_fsq_verification(tmp_path: Path) -> None:
         AUX.build_settings(config)
     config["fsq"] = {"verify_source": False}
     assert AUX.build_settings(config)["skill_code_space_id"] == "FSQ333_pt"
+
+
+@pytest.mark.parametrize("change", [None, "different_codebook", "modified_bytes", "modified_contract", "checkpoint_identity"])
+def test_aux_droid_verified_fsq_provenance_survives_cluster_relocation(tmp_path, change):
+    import hashlib
+    runs = tmp_path / 'dataset_DROID/skillvla'
+    original, target = runs / 'play/PT', runs / 'coffee/FT'
+    identity = hashlib.sha256(b'original FSQ weights').hexdigest()
+    for folder in (original, target):
+        folder.mkdir(parents=True)
+        weights = b'different FSQ weights' if change == 'different_codebook' and folder == target else b'original FSQ weights'
+        digest = hashlib.sha256(weights).hexdigest()
+        (folder/'FSQ.pt').write_bytes(weights)
+        contract = json.dumps(dict(format='droid_skillvla_v2', fsq_sha256=digest))
+        (folder/'build_contract.json').write_text(contract)
+        (folder/'build_verified.json').write_text(json.dumps(dict(verified=True,
+            contract_sha256=hashlib.sha256(contract.encode()).hexdigest(), fsq_sha256=digest,
+            artifacts={'FSQ.pt': digest})))
+    if change == 'modified_bytes':
+        (target/'FSQ.pt').write_bytes(b'changed after build')
+    if change == 'modified_contract':
+        (target/'build_contract.json').write_text((target/'build_contract.json').read_text()+' ')
+    source = dict(skill_code_space_id='0'*64 if change == 'checkpoint_identity' else identity,
+                  fsq_path='/another/cluster/dataset_DROID/skillvla/play/PT/FSQ.pt')
+    if change:
+        with pytest.raises(ValueError):
+            AUX.newtask_ft_code_space_id(source, tmp_path/'checkpoint', target)
+    else:
+        assert AUX.newtask_ft_code_space_id(source, tmp_path/'checkpoint', target) == identity
 
 
 def test_shipped_yaml_layers_resolve_common_file() -> None:

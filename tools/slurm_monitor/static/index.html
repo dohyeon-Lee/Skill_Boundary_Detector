@@ -40,7 +40,21 @@
       <div><span class="stat-label">Codex 접수 성공</span><strong id="count-sent">—</strong></div>
     </section>
     <div class="list-toolbar"><input id="search" type="search" placeholder="출력 폴더명, job ID, 모델명으로 찾기" aria-label="Job 검색"><span id="owner" class="muted"></span></div>
-    <details class="job-section" id="section-training-running" open><summary><h2><span class="section-dot running"></span>개별 학습 · 실행 중 <span id="label-training-running" class="count"></span></h2></summary><div id="training-running" class="job-list"></div><p id="empty-training-running" class="empty" hidden>실행 중인 개별 학습이 없습니다.</p></details>
+    <details class="job-section" id="section-training-running" open>
+      <summary><h2><span class="section-dot running"></span>개별 실행 · 실행 중 <span id="label-training-running" class="count"></span></h2></summary>
+      <div class="activity-columns">
+        <section class="activity-column" aria-labelledby="heading-learning-running">
+          <h3 id="heading-learning-running" class="activity-heading">학습 <span id="label-learning-running" class="count"></span></h3>
+          <div id="training-running" class="job-list"></div>
+          <p id="empty-training-running" class="empty" hidden>실행 중인 개별 학습이 없습니다.</p>
+        </section>
+        <section class="activity-column" aria-labelledby="heading-evaluation-running">
+          <h3 id="heading-evaluation-running" class="activity-heading">평가 <span id="label-evaluation-running" class="count"></span></h3>
+          <div id="evaluation-running" class="job-list"></div>
+          <p id="empty-evaluation-running" class="empty" hidden>실행 중인 개별 평가가 없습니다.</p>
+        </section>
+      </div>
+    </details>
     <details class="job-section" id="section-training-ended"><summary><h2><span class="section-dot ended"></span>개별 학습 · 종료됨 <span id="label-training-ended" class="count"></span></h2></summary><div id="training-ended" class="job-list"></div><p id="empty-training-ended" class="empty" hidden>종료된 개별 학습이 없습니다.</p></details>
     <details class="job-section" id="section-running" open><summary><h2><span class="section-dot running"></span>실행 중 <span id="label-running" class="count"></span></h2></summary><div id="running" class="job-list"></div><p id="empty-running" class="empty" hidden>실행 중인 job이 없습니다.</p></details>
     <details class="job-section" id="section-pending" open><summary><h2><span class="section-dot pending"></span>대기 중 <span id="label-pending" class="count"></span></h2></summary><div id="pending" class="job-list"></div><p id="empty-pending" class="empty" hidden>대기 중인 job이 없습니다.</p></details>

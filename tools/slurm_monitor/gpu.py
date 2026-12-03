@@ -83,11 +83,16 @@ def sample_local(environment, runner=None):
     rows = (runner or run)(QUERY)
     devices = parse_gpu(rows)
     assigned = environment.get("SLURM_JOB_GPUS", "")
-    # Device cgroups can expose physical GPU 6 as index 0 to nvidia-smi.
-    # A single visible GPU + a single Slurm physical ID is unambiguous.
-    if len(devices) == 1 and re.fullmatch(r"\d+", assigned):
-        devices[0]["visible_index"] = devices[0]["index"]
-        devices[0]["index"] = int(assigned)
+    # Device cgroups renumber a whole allocation, including multi-GPU jobs.
+    # Translate only a complete, dense visible set; an unfiltered NVML sample
+    # must keep its physical indices rather than borrowing another GPU's slot.
+    physical = sorted(indices(assigned)) if assigned else []
+    visible = sorted(row["index"] for row in devices)
+    if physical and len(devices) == len(physical) and visible == list(range(len(devices))):
+        mapping = dict(enumerate(physical))
+        for row in devices:
+            row["visible_index"] = row["index"]
+            row["index"] = mapping[row["index"]]
     return devices
 
 
@@ -103,8 +108,8 @@ def collect():
             detail = run(["scontrol", "show", "job", "-d", "-o", identifier])
             submit = re.search(r"\bSubmitTime=(\S+)", detail)
             assigned = allocation(detail, pwd.getpwuid(os.getuid()).pw_name, submit[1]).get(node, set()) if submit else set()
-            if len(assigned) == 1:
-                sample_environment["SLURM_JOB_GPUS"] = str(next(iter(assigned)))
+            if assigned:
+                sample_environment["SLURM_JOB_GPUS"] = ",".join(map(str, sorted(assigned)))
         except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired):
             pass
     folder = TELEMETRY / identifier

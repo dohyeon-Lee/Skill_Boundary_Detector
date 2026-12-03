@@ -19,6 +19,37 @@ from lerobot.policies.skill_expert.configuration_skill_expert import (
 )
 
 
+@pytest.mark.parametrize("skill_loss", [False, True])
+def test_skill_prefix_ft_factory_keeps_fullskill_supervision(monkeypatch, skill_loss):
+    from lerobot.configs.default import DatasetConfig
+
+    captured = {}
+    class Dataset:
+        def __init__(self, *args, **kwargs):
+            captured.update(kwargs)
+            self.meta = SimpleNamespace(camera_keys=[], stats={}, info={})
+    monkeypatch.setattr(dataset_factory, "LeRobotDatasetMetadata",
+                        lambda *a, **k: SimpleNamespace(features={}, camera_keys=[], info={}))
+    monkeypatch.setattr(skill_dataset_module, "SkillVLADataset", Dataset)
+    label = "uv_bspline_denoising_dualbottleneck_pi05vlm_9_9_noproprio_termbn_detach"
+    policy = SkillExpertConfig(
+        architecture_label=label, architecture=LAYERWISE_COND_BOTTLENECK_ARCHITECTURE,
+        architecture_revision=BSPLINE_REVISIONS[label],
+        vision_conditioning_mode=LAYERWISE_COND_BOTTLENECK_CROSS_ATTENTION,
+        visual_bottleneck_tokens=100, visual_bridge_last_n_layers=9,
+        chunk_end_state_q01=[-1.] * 8, chunk_end_state_q99=[1.] * 8,
+        skill_flow_enabled=False, skill_flow_max_length=0, device="cpu",
+        newtask_ft_enabled=True, newtask_ft_train_skill_prefix_only=True,
+        newtask_ft_skill_flow_loss=skill_loss,
+    )
+    dataset_config = DatasetConfig(repo_id="local/test", root="/tmp/test", video_backend="pyav",
+                                   use_imagenet_stats=False)
+    dataset_config.image_transforms.enable = False
+    cfg = SimpleNamespace(dataset=dataset_config, policy=policy, tolerance_s=1e-4)
+    dataset_factory.make_dataset(cfg)
+    assert captured["bspline_skill_state_tokens"] == (30 if skill_loss else 0)
+
+
 @pytest.mark.parametrize("label,legacy", [(name, False) for name in VANILA_REVISIONS] + [(name, True) for name in VANILA_LEGACY_REVISIONS])
 def test_vanila_factory_keeps_start_state_without_decoding_unused_images(monkeypatch, label, legacy):
     captured = {}

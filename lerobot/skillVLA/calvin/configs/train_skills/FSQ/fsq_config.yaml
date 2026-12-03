@@ -1,0 +1,35 @@
+# Candidate FSQ recipe over unchanged CALVIN 7D rel_actions.
+target_dataset: calvin_ABC_play_third_seed42
+fsq_dataset_root: FSQ_dataset
+fsq_inputs_name: FSQ_inputs
+skillset_seg_name: ''  # select the actual completed CALVIN SBD output
+skillset_name: skillset
+fsq_exp: calvin_play_third
+fsq_quantizer: {type: fsq, levels: [3, 3, 3]}
+fsq_hidden_dim: 256
+fsq_num_layers: 2
+fsq_autoencoder: {mode: norm_action, gripper_weight: 0.1}
+fsq_start_state_conditioning: none
+fsq_terminator: {architecture: default, termination: false}
+fsq_decoder_reconstructor: true
+fsq_init_calibration: {enabled: true, gain: 1.0, samples: 0}
+fsq_pair_loss: {type: contrastive, weight: 0.1, inv_temperature: 5.0}
+fsq_route_loss: {enabled: true}
+fsq_pair_warmup: {enabled: true, epochs: 50, ramp_epochs: 50}
+fsq_chunk_size: 30  # one second at 30 Hz
+fsq_boundary_aug_pmax_step: 16
+fsq_lr: 3.0e-6
+fsq_lr_schedule: constant
+fsq_batch_size: 64
+fsq_num_epochs: 2000
+fsq_num_workers: 8
+fsq_val_num_workers: 0
+fsq_val_every: 25
+fsq_checkpoint_every: 100
+fsq_save_best_model: false
+fsq_gradient_checkpointing: false
+fsq_train_gres: gpu:1
+fsq_train_cpus_per_task: 16
+fsq_train_mem: 64G
+fsq_train_time: '48:00:00'
+fsq_wandb_project: CALVIN_FSQ

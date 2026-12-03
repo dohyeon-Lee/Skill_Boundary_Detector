@@ -16,7 +16,7 @@ import re
 import sys
 from pathlib import Path
 
-from lerobot.configs.uv_fullskill import UV_BSPLINE_SKILL_LABELS, UV_BSPLINE_SKILL_WOVIS_LABELS
+from lerobot.configs.uv_fullskill import DUAL_BOTTLENECK_NAMES, UV_BSPLINE_SKILL_LABELS, UV_BSPLINE_SKILL_WOVIS_LABELS
 from lerobot.utils.checkpoint_retention import validate_retention_mode
 from lerobot.utils.gradient_checkpointing import parse_checkpointing
 
@@ -225,19 +225,27 @@ def build_settings(config: dict, *, _allow_joint_adaptation: bool = False) -> di
     legacy_keys = {
         "train_dino", "dino_lr_scale", "unfreeze_action_head", "full_unfreeze", "dsbc",
     }
-    unknown_adaptation = set(adaptation) - ({"skill_flow_loss", "freeze_expert", "freeze_skill_core", "train_bridge_layers_and_head", "visual_aux_loss", "termination_loss"} | legacy_keys)
+    unknown_adaptation = set(adaptation) - ({"skill_flow_loss", "freeze_expert", "freeze_skill_core", "train_skill_prefix_only", "train_bridge_layers_and_head", "visual_aux_loss", "termination_loss"} | legacy_keys)
     if unknown_adaptation:
         raise ValueError(
             f"Unsupported adaptation settings: {sorted(unknown_adaptation)}. "
             "Standalone VSA FT exposes adaptation.full_unfreeze, adaptation.train_dino, adaptation.dino_lr_scale, "
             "adaptation.skill_flow_loss, adaptation.freeze_expert "
-            "adaptation.freeze_skill_core, adaptation.train_bridge_layers_and_head, adaptation.visual_aux_loss and adaptation.termination_loss."
+            "adaptation.freeze_skill_core, adaptation.train_skill_prefix_only, adaptation.train_bridge_layers_and_head, adaptation.visual_aux_loss and adaptation.termination_loss."
         )
 
     skill_flow_loss = as_bool(adaptation.get("skill_flow_loss", False))
     freeze_expert = as_bool(adaptation.get("freeze_expert", False))
     freeze_skill_core = as_bool(adaptation.get("freeze_skill_core", False))
+    train_skill_prefix_only = as_bool(adaptation.get("train_skill_prefix_only", False))
     train_bridge_layers_and_head = as_bool(adaptation.get("train_bridge_layers_and_head", False))
+    if train_skill_prefix_only and (
+        _allow_joint_adaptation or freeze_expert or freeze_skill_core or train_bridge_layers_and_head
+        or as_bool(adaptation.get("full_unfreeze", False))
+        or config.get("skillvla_backbone", "pi05") != "pi05"
+        or label not in (*UV_BSPLINE_SKILL_LABELS, *DUAL_BOTTLENECK_NAMES)
+    ):
+        raise ValueError("adaptation.train_skill_prefix_only requires standalone pi05 independent-planner FT without other Expert freezing modes.")
     if train_bridge_layers_and_head and (
         _allow_joint_adaptation or freeze_expert or freeze_skill_core
         or as_bool(adaptation.get("full_unfreeze", False))
@@ -295,8 +303,8 @@ def build_settings(config: dict, *, _allow_joint_adaptation: bool = False) -> di
         # Keep the historical unfrozen skill-loss variant, but explicit Expert
         # freezing takes precedence. Frozen layers/heads still backpropagate
         # auxiliary loss into their trainable visual inputs and bridges.
-        unfreeze_action_head = not full_unfreeze and (train_bridge_layers_and_head or freeze_skill_core or (skill_flow_loss and not freeze_expert))
-        unfreeze_skill_layers = skill_flow_loss and not freeze_expert and not freeze_skill_core and not full_unfreeze and not train_bridge_layers_and_head
+        unfreeze_action_head = not full_unfreeze and not train_skill_prefix_only and (train_bridge_layers_and_head or freeze_skill_core or (skill_flow_loss and not freeze_expert))
+        unfreeze_skill_layers = skill_flow_loss and not freeze_expert and not freeze_skill_core and not full_unfreeze and not train_bridge_layers_and_head and not train_skill_prefix_only
         dsbc_enabled = False
 
     if (freeze_expert or freeze_skill_core or train_bridge_layers_and_head) and skill_flow_loss and label in UV_BSPLINE_SKILL_WOVIS_LABELS:
@@ -317,7 +325,7 @@ def build_settings(config: dict, *, _allow_joint_adaptation: bool = False) -> di
             "or a Fullskill Bspline plan."
         )
     skill_flow_active = bool(
-        (freeze_expert or unfreeze_action_head or full_unfreeze)
+        (freeze_expert or unfreeze_action_head or full_unfreeze or train_skill_prefix_only)
         and skill_flow_loss
         and (source.get("skill_flow_enabled", False) or uses_bspline_plan)
     )
@@ -392,6 +400,10 @@ def build_settings(config: dict, *, _allow_joint_adaptation: bool = False) -> di
             run_name += "_noskill"
         if dsbc_enabled:
             run_name += "_dsbc"
+    elif train_skill_prefix_only:
+        run_name += "_skillprefix"
+        if skill_flow_loss:
+            run_name += "_skillbspline" if uses_bspline_plan else "_skillflow"
     elif train_bridge_layers_and_head:
         run_name += "_bridgehead"
         if skill_flow_loss:
@@ -448,7 +460,7 @@ def build_settings(config: dict, *, _allow_joint_adaptation: bool = False) -> di
         # Both supported action experts (gemma_300m / gemma_2b) have 18 layers.
         # The model's actual connection predicate resolves the new mode;
         # the split count alone does not describe sparse `_last` connections.
-        "trainable_expert_layers": ("auto" if train_bridge_layers_and_head else 0 if freeze_expert else 18 if full_unfreeze else int(source.get("visual_bridge_last_n_layers", 1))
+        "trainable_expert_layers": (18 - int(source.get("visual_bridge_last_n_layers", 1)) if train_skill_prefix_only else "auto" if train_bridge_layers_and_head else 0 if freeze_expert else 18 if full_unfreeze or unfreeze_skill_layers else int(source.get("visual_bridge_last_n_layers", 1))
                                    + int(freeze_skill_core and label not in UV_BSPLINE_SKILL_WOVIS_LABELS)),
         "fsq_path": fsq_path,
         "dino_model_path": dino_model,
@@ -459,6 +471,7 @@ def build_settings(config: dict, *, _allow_joint_adaptation: bool = False) -> di
         "vsa_top_crop_zoom": float(source.get("vsa_top_crop_zoom", 1.1)),
         "bspline_gripper_action": as_bool(source.get("bspline_gripper_action", False)),
         "freeze_skill_core": freeze_skill_core,
+        "train_skill_prefix_only": train_skill_prefix_only,
         "train_bridge_layers_and_head": train_bridge_layers_and_head,
         "unfreeze_action_head": unfreeze_action_head,
         "unfreeze_skill_layers": unfreeze_skill_layers,

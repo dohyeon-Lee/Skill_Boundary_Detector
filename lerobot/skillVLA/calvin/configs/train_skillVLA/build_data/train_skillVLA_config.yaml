@@ -1,0 +1,12 @@
+# Dataset preparation preserves original calibration/joints for this later stage.
+# A CALVIN spatial builder must replace the LIBERO XML-based focus-UV builder.
+source_dataset: calvin_ABC_play_third_seed42
+skillvla_dataset_root: skillvla
+skillvla_data_mode: pt
+fsq_checkpoint: ''
+output_name: ''
+proprio_grounding: episode_start_xyz
+spatial_source: meta/calvin/camera_calibration.npz
+source_camera_config: meta/calvin/merged_config.yaml
+full_skill_state: measured_eef_pose6_gripper_width1
+language_prompt: Interact with objects

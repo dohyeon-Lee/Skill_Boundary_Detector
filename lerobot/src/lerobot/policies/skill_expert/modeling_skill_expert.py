@@ -988,6 +988,7 @@ def newtask_ft_skips_skill_flow(config) -> bool:
         return not bool(getattr(config, "newtask_ft_skill_flow_loss", False))
     route_trainable = (
         bool(getattr(config, "newtask_ft_unfreeze_action_head", False))
+        or bool(getattr(config, "newtask_ft_train_skill_prefix_only", False))
         or bool(getattr(config, "newtask_ft_unfreeze_skill_layers", False))
         or bool(getattr(config, "newtask_ft_full_unfreeze", False))
     )
@@ -1004,12 +1005,25 @@ def apply_newtask_ft_freeze(model: nn.Module, config: SkillExpertConfig) -> dict
     with every Expert layer/head frozen; loss selection is independent.
     Independent-planner skill-core FT additionally opens the last prefix layer
     when it reads start vision, and Action-only I/O/norm; fullskill heads stay frozen.
+    Skill-prefix-only FT instead opens prefix layers and fullskill I/O/heads,
+    while keeping the action suffix/head and shared final norm frozen.
     """
     expert = model.gemma_expert
     depth = int(expert.model.config.num_hidden_layers)
     freeze_expert = bool(getattr(config, "newtask_ft_freeze_expert", False))
     freeze_skill_core = bool(getattr(config, "newtask_ft_freeze_skill_core", False))
     bridge_only = bool(getattr(config, "newtask_ft_train_bridge_layers_and_head", False))
+    prefix_only = bool(getattr(config, "newtask_ft_train_skill_prefix_only", False))
+    if prefix_only and (
+        not getattr(config, "uses_independent_skill_planner", False)
+        or getattr(config, "skillvla_backbone", "pi05") != "pi05"
+        or any(bool(getattr(config, key, False)) for key in (
+            "newtask_ft_freeze_expert", "newtask_ft_freeze_skill_core",
+            "newtask_ft_train_bridge_layers_and_head", "newtask_ft_unfreeze_action_head",
+            "newtask_ft_unfreeze_skill_layers", "newtask_ft_full_unfreeze", "newtask_joint_enabled",
+        ))
+    ):
+        raise ValueError("newtask_ft_train_skill_prefix_only conflicts with other Expert/head modes or a non-pi05 independent planner.")
     if bridge_only and any(bool(getattr(config, key, False)) for key in (
         "newtask_ft_freeze_expert", "newtask_ft_freeze_skill_core",
         "newtask_ft_unfreeze_skill_layers", "newtask_ft_full_unfreeze", "newtask_joint_enabled",
@@ -1047,7 +1061,10 @@ def apply_newtask_ft_freeze(model: nn.Module, config: SkillExpertConfig) -> dict
             f"trainable bridge layer, got depth={depth}, bridge_start={start}."
         )
     expert.requires_grad_(False)
-    if bridge_only:
+    if prefix_only:
+        for layer in expert.model.layers[:start]:
+            layer.requires_grad_(True)
+    elif bridge_only:
         for index in bridge_layers:
             expert.model.layers[index].requires_grad_(True)
     elif not freeze_expert:
@@ -1076,7 +1093,7 @@ def apply_newtask_ft_freeze(model: nn.Module, config: SkillExpertConfig) -> dict
         # Independent fullskill flow uses bspline_noise_input, not Action I/O.
         # Preserve its weights while allowing the deployed Action input to adapt.
         model.action_in_proj.requires_grad_(True)
-    if bridge_only or getattr(config, "uses_motion_window", False):
+    if prefix_only or bridge_only or getattr(config, "uses_motion_window", False):
         # Preserve direct Expert proprio inputs as well as the shared input route.
         module = getattr(model, "bridge_proprio_condition", None)
         if module is not None:
@@ -1086,7 +1103,7 @@ def apply_newtask_ft_freeze(model: nn.Module, config: SkillExpertConfig) -> dict
                      "bspline_learnable_input", "bspline_plan_projection", "bspline_noise_input"):
             module = getattr(model, name, None)
             if module is not None:
-                module.requires_grad_(unfreeze_skill_layers)
+                module.requires_grad_(unfreeze_skill_layers or prefix_only)
     mode_latent_gain = getattr(model, "mode_latent_gain", None)
     if mode_latent_gain is not None:
         mode_latent_gain.requires_grad_(False)
@@ -1099,8 +1116,8 @@ def apply_newtask_ft_freeze(model: nn.Module, config: SkillExpertConfig) -> dict
             expert.model.norm.requires_grad_(True)
         model.action_out_proj.requires_grad_(True)
     return {
-        "frozen_expert_layers": depth - len(bridge_layers) if bridge_only else depth if freeze_expert else 0 if unfreeze_skill_layers else frozen_prefix,
-        "trainable_expert_layers": len(bridge_layers) if bridge_only else 0 if freeze_expert else depth if unfreeze_skill_layers else depth - frozen_prefix,
+        "frozen_expert_layers": depth - start if prefix_only else depth - len(bridge_layers) if bridge_only else depth if freeze_expert else 0 if unfreeze_skill_layers else frozen_prefix,
+        "trainable_expert_layers": start if prefix_only else len(bridge_layers) if bridge_only else 0 if freeze_expert else depth if unfreeze_skill_layers else depth - frozen_prefix,
         "action_head_trainable": int(unfreeze_head),
     }
 
@@ -1684,7 +1701,15 @@ class SkillExpertPolicy(PreTrainedPolicy):
         if getattr(config, "newtask_ft_enabled", False):
             frozen = apply_newtask_ft_freeze(self.model, config)
             head_trainable = bool(frozen["action_head_trainable"])
-            if bool(getattr(config, "newtask_ft_train_bridge_layers_and_head", False)):
+            if bool(getattr(config, "newtask_ft_train_skill_prefix_only", False)):
+                log.info(
+                    "NewTask FT (skill prefix only): L1--L%d train; remaining Expert layers, "
+                    "final norm, action I/O and shared time/skill/proprio projections frozen; fullskill I/O/heads train. "
+                    "Cond/bottleneck/bridges and auxiliaries retain normal FT trainability; skill loss %s.",
+                    frozen["trainable_expert_layers"],
+                    "skipped" if newtask_ft_skips_skill_flow(config) else "computed",
+                )
+            elif bool(getattr(config, "newtask_ft_train_bridge_layers_and_head", False)):
                 log.info(
                     "NewTask FT (visual layers + action head): Expert layers %s and action_out_proj train; "
                     "all other Expert layers, final norm, action input and time/skill/goal adapters are frozen. "

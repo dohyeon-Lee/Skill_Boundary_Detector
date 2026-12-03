@@ -1,0 +1,3 @@
+# Both reports read the FT common YAML; no duplicate dataset/checkpoint settings.
+common_config: newtask_ft_common_config.yaml
+episode_id: 0                 # full external+wrist target movie to inspect

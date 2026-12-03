@@ -1,0 +1,29 @@
+# ./prepare_dataset.sh --dry-run  # index + inspect reproducible selection
+# ./prepare_dataset.sh            # download selected episodes, convert, verify
+# ./prepare_dataset.sh --verify   # verify completed output without downloading
+# Every fraction keeps contiguous recordings at the original 30 Hz.
+source_url: http://calvin.cs.uni-freiburg.de/dataset/task_ABC_D.zip
+source_prefix: task_ABC_D/training
+environments: [A, B, C]
+fraction: 0.3333333333333333
+seed: 42
+# Whole original play recordings, balanced by frame count per environment.
+# Never choose only language-annotated clips or randomly thin timesteps.
+selection: whole_recordings
+output_name: calvin_ABC_play_third_seed42
+dataset_root: dataset_CALVIN
+cache_root: dataset_CALVIN/.download_cache
+fps: 30
+fields: [rgb_static, rgb_gripper, robot_obs, scene_obs, actions, rel_actions]
+# Each recording uses four concurrent HTTP requests: 8 recordings = 32 requests.
+workers: 8
+# Downloads wait on network I/O; reader thread count is independent of CPU cores.
+cpus_per_task: 2
+encoder_threads: 1
+video_crf: 18
+min_free_gib: 40
+# Raw outer ZIP members include all sensors. They are decoded in memory and
+# discarded immediately; no 517 GiB archive or unpacked raw dataset is stored.
+index_workers: 6
+range_batch_mib: 8
+network_timeout: 90

@@ -1,0 +1,16 @@
+newtask_ft_common: true
+newtask_ft: true
+stage1_component: Predictor
+mode: ft
+# Reader, sampling mode, batch size, codebook and normalization inherit PT.
+# Omit predictor_ft to inherit the checkpoint's VLM training choice too.
+training:
+  dataloader: {workers: 8, gpus: 1}
+  optimizer: {base_lr: 2.5e-5, predictor_lr_scale: 1.0, grad_clip_norm: 1.0}
+  gradient_checkpointing: false
+  schedule: {steps: 20000, lr_mode: warmup_constant, warmup_steps: 500, log_every: 100, save_every: 1000}
+  keep_checkpoints: 1
+  protect_checkpoints: [5000, 10000, 20000]
+logging:
+  wandb: {enable: true, project: DROID_SkillVLA_FT}
+slurm: {gres: 'gpu:1', cpus: 16, memory: 128G, time: '48:00:00'}

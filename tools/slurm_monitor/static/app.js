@@ -78,13 +78,19 @@ function createCard(job) {
   });
   return card;
 }
+function isEvaluation(job) {
+  if(job.conversion_progress||job.sbd_build_launch_path||job.evaluation_progress?.kind==="sbd_build")return false;
+  if(job.evaluation_progress||job.evaluation_error||job.sbd_eval_launch_path)return true;
+  // Evaluation workers may still be loading before any progress is published.
+  return [job.work_dir,...(job.outputs||[])].some(path=>/(^|\/)eval(\/|$)/.test(path||""));
+}
 function updateCard(card, job) {
   renderJobGPUs(card,job);
   renderEvaluation(card,job);
   card.querySelector("h3").textContent=job.display_name;
   card.querySelector("h3").title=job.display_name;
   const training=job.kind==="training";
-  const activity=job.conversion_progress?"변환":job.evaluation_progress?"평가":"학습";
+  const activity=job.conversion_progress?"변환":job.sbd_build_launch_path||job.evaluation_progress?.kind==="sbd_build"?"빌드":isEvaluation(job)?"평가":"학습";
   card.querySelector(".job-meta").textContent=training?
     `개별 ${activity} · GPU 할당 #${job.job_id} (${job.allocation_state}) · 시작 ${date(job.started_at)}`:
     `GPU 할당 #${job.job_id} · ${job.job_name} · 경과 ${job.elapsed || "—"} / 제한 ${job.time_limit || "—"}`;
@@ -204,7 +210,7 @@ function renderJobGPUs(jobCard,job) {
     const used=individual?processes.reduce((sum,process)=>sum+process.used_gib,0):device.used_gib;
     const measured=!individual||typeof device.process_sampled_at==="number";
     memory.textContent=individual?(processes.length?`이 실행 사용 ${used.toFixed(1)} GiB · GPU 프로세스 ${processes.length}개 합계`:
-      measured&&!device.process_error?"이 실행의 GPU 사용량을 아직 확인할 수 없습니다.":"이 실행의 VRAM 사용량 확인 중…"):
+      measured&&!device.process_error?"이 실행의 GPU 프로세스 미관측"+((device.processes||[]).length?" · 다른 실행 사용 중":""):"이 실행의 VRAM 사용량 확인 중…"):
       `사용 ${device.used_gib.toFixed(1)} GiB  /  남음 ${device.free_gib.toFixed(1)} GiB  /  전체 ${device.total_gib.toFixed(1)} GiB`;
     const meter=document.createElement("progress");meter.max=device.total_gib;meter.value=used;
     meter.hidden=individual&&!processes.length;
@@ -215,6 +221,11 @@ function renderJobGPUs(jobCard,job) {
     note.textContent=`${individual?"해당 실행의 모델·자식 워커만 합산":"GPU 전체 사용량 · 공유 학습 합산"} · ${stale?"조회 지연 · 마지막 값 ":"확인 "}${date(sampled)}`;
     if(individual&&processes.length)note.title="PID "+processes.map(process=>process.pid).join(", ");
     card.append(title,memory,meter,note);container.append(card);
+    if(individual&&devices.length>1) {
+      const shared=document.createElement("div");shared.className="gpu-allocation-memory muted";
+      shared.textContent=`할당 GPU 전체(다른 실행 포함) · 사용 ${device.used_gib.toFixed(1)} GiB / 남음 ${device.free_gib.toFixed(1)} GiB / 전체 ${device.total_gib.toFixed(1)} GiB`;
+      card.append(shared);
+    }
   }
   if(!devices.length) {
     const empty=document.createElement("span");empty.className="muted";
@@ -262,6 +273,15 @@ function renderClusterQueue() {
     container.append(panel);
   }
 }
+function renderRows(group, rows) {
+  $("empty-"+group).hidden=rows.length!==0;
+  for(const [index,job] of rows.entries()) {
+    let card=cards.get(job.key);if(!card){card=createCard(job);cards.set(job.key,card);}
+    updateCard(card,job);
+    if($(group).children[index]!==card)$(group).insertBefore(card,$(group).children[index]||null);
+    card.hidden=false;
+  }
+}
 function render() {
   if(!state)return;
   DeskMetrics.capture();
@@ -272,13 +292,13 @@ function render() {
     if($("count-"+group)) $("count-"+group).textContent=state.jobs.filter(job=>job.group===group).length;
     const rows=visible.filter(job=>job.group===group);
     $("label-"+group).textContent=rows.length;
-    $("empty-"+group).hidden=rows.length!==0;
-    for(const [index,job] of rows.entries()) {
-      let card=cards.get(job.key);if(!card){card=createCard(job);cards.set(job.key,card);}
-      updateCard(card,job);
-      if($(group).children[index]!==card)$(group).insertBefore(card,$(group).children[index]||null);
-      card.hidden=false;
-    }
+    if(group==="training-running") {
+      const learning=rows.filter(job=>!isEvaluation(job)), evaluation=rows.filter(isEvaluation);
+      $("label-learning-running").textContent=learning.length;
+      $("label-evaluation-running").textContent=evaluation.length;
+      renderRows("training-running",learning);
+      renderRows("evaluation-running",evaluation);
+    } else renderRows(group,rows);
   }
   const visibleKeys=new Set(visible.map(job=>job.key));
   for(const [key,card] of cards) if(!visibleKeys.has(key))card.hidden=true;

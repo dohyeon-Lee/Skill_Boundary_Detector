@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import hashlib
 import json
 import math
 import re
@@ -771,7 +772,26 @@ def _checkpoint_training_lineage(
 def _fsq_source_identity(run_dir: Path) -> tuple[str, str] | None:
     path = run_dir / "fsq_source.json"
     if not path.is_file():
-        return None
+        # DROID builds pin the actual codebook bytes in their verified build
+        # contract instead of the legacy run-name/epoch fsq_source.json pair.
+        contract_path = run_dir / "build_contract.json"
+        marker_path = run_dir / "build_verified.json"
+        if not contract_path.is_file() or not marker_path.is_file():
+            return None
+        contract = json.loads(contract_path.read_text())
+        if contract.get("format") != "droid_skillvla_v2":
+            return None
+        marker = json.loads(marker_path.read_text())
+        identity = contract.get("fsq_sha256", "")
+        if (not marker.get("verified") or not re.fullmatch(r"[0-9a-f]{64}", identity)
+                or marker.get("contract_sha256") != hashlib.sha256(contract_path.read_bytes()).hexdigest()
+                or marker.get("fsq_sha256") != identity
+                or marker.get("artifacts", {}).get("FSQ.pt") != identity):
+            raise ValueError(f"Invalid DROID FSQ provenance: {run_dir}")
+        with (run_dir / "FSQ.pt").open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != identity:
+                raise ValueError(f"DROID FSQ codebook changed: {run_dir}")
+        return ("sha256", identity)
     source = json.loads(path.read_text())
     run_name = str(source.get("source_fsq_run_name", "") or "").strip()
     checkpoint = str(source.get("source_fsq_checkpoint", "") or "").strip()
@@ -830,7 +850,8 @@ def newtask_ft_code_space_id(
     dataset_identity = _fsq_source_identity(dataset_run_dir)
     if checkpoint_identity is None or dataset_identity is None:
         raise FileNotFoundError(
-            "NewTask FT could not read fsq_source.json for both the checkpoint's "
+            "NewTask FT could not read FSQ provenance (fsq_source.json or a verified "
+            "DROID build contract) for both the checkpoint's "
             f"original dataset ({checkpoint_fsq or '<unrecorded>'}) and the new "
             f"dataset ({dataset_run_dir}). Set fsq.verify_source: false only if "
             "you know both were labeled by the same FSQ model."
@@ -840,6 +861,8 @@ def newtask_ft_code_space_id(
             "NewTask FT dataset was labeled by a different FSQ model: "
             f"checkpoint={checkpoint_identity}, dataset={dataset_identity}."
         )
+    if checkpoint_identity[0] == "sha256" and checkpoint_space != checkpoint_identity[1]:
+        raise ValueError("DROID PT checkpoint and verified build disagree about the FSQ code space")
     return checkpoint_space
 
 
@@ -1563,12 +1586,13 @@ def build_settings(
         raise ValueError("training.keep_checkpoints must be -1 or a positive integer.")
     if checkpoint_archive not in ("", "scratch", "scratch2"):
         raise ValueError("training.checkpoint_archive must be empty, scratch, or scratch2.")
+    local_retention = bimanual or config.get("workflow_domain") == "droid"
     protect_checkpoints = validate_checkpoint_retention(
         keep_checkpoints, _at(config, "training", "protect_checkpoints", default=[]),
-    ) if bimanual or checkpoint_hf_repo else []
+    ) if local_retention or checkpoint_hf_repo else []
     if checkpoint_hf_repo and any(step > steps for step in protect_checkpoints):
         raise ValueError("Protected checkpoints must fit the training step target.")
-    if keep_checkpoints != -1 and not checkpoint_archive and not bimanual and not checkpoint_hf_repo:
+    if keep_checkpoints != -1 and not checkpoint_archive and not local_retention and not checkpoint_hf_repo:
         raise ValueError("training.keep_checkpoints requires checkpoint_archive; no unverified deletion is allowed.")
     decay_steps = int(
         _at(config, "training", "schedule", "lr_decay_steps", default=30000)

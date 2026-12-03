@@ -988,6 +988,101 @@ def _batch():
     }
 
 
+@pytest.mark.parametrize("next_code", [0, 8])
+@pytest.mark.parametrize("next_uv", [[-.66, .03], [-.20, -.03]])
+def test_ft_boundary_refreshes_skill_context_even_when_token_repeats(next_code, next_uv):
+    import yaml
+
+    config_path = _EVAL_SRC.parents[2] / "FT/eval/ft_eval_config.yaml"
+    config = yaml.safe_load(config_path.read_text())
+    settings = config["terminator"]
+
+    class Expert(_FakeExpert):
+        def __init__(self):
+            super().__init__()
+            self.config.architecture_label = (
+                "uv_bspline_denoising_dualbottleneck_pi05vlm_9_9_noproprio_termbn_detach"
+            )
+            self.config.vlm_termination_start_proprio = True
+            self.predictions = [(0, [-.20, -.03]), (next_code, next_uv)]
+            self.contexts = []
+            self.previous_codes = []
+
+        def predict_skill_code_and_focus_uv(self, batch):
+            self.previous_codes.append(batch["skill_previous_code"].clone())
+            code, uv = self.predictions.pop(0)
+            return torch.tensor([code]), torch.tensor([uv])
+
+        def predict_action_chunk(self, batch):
+            self.contexts.append({key: batch[key].clone() for key in (
+                "skill_code", "skill_focus_uv", "skill_start_state_normalized"
+            )})
+            return super().predict_action_chunk(batch)
+
+    class Terminator:
+        requires_start_proprio = True
+        requires_goal_uv = True
+        uses_vsa_prefix = True
+
+        def __init__(self):
+            self.contexts = []
+            self.resets = []
+
+        def reset_skill(self, indices, state, *, seed_current):
+            self.resets.append((list(indices), state.clone(), seed_current))
+
+        def terminate(self, codes, state, image, wrist, **kwargs):
+            self.contexts.append({key: kwargs[key].clone() for key in (
+                "start_state", "normalized_start_state", "goal_uv"
+            )})
+            zeros = torch.zeros_like(codes, dtype=torch.float32)
+            return zeros, zeros
+
+    expert, terminator = Expert(), Terminator()
+    wrapper = Stage1OraclePolicy(
+        expert, terminator, skill_source="external", focus_source="predictor",
+        advance_mode="external", end_mode=settings["end_mode"],
+        end_threshold=settings["end_threshold"], progress_threshold=.95,
+        max_skill_length=settings["max_skill_length"], n_action_steps=2,
+        min_skill_steps=settings["min_skill_steps"],
+        immediate_replan_on_skill_end=settings["immediate_replan_on_skill_end"],
+        reject_same_skill_transition=settings["reject_same_skill_transition"],
+    )
+    wrapper.set_reference_skill_token_sequences([[{"token": 0, "gt_length": 40}]])
+    batch = _batch()
+    batch["observation.images.image"] = batch["skill_decoder_image"]
+    batch["observation.images.wrist_image"] = batch["skill_decoder_wrist"]
+    batch["observation.state"].fill_(1.)
+    batch["skill_decoder_state"].fill_(10.)
+    action = wrapper.select_action(batch)
+    wrapper.record_executed_action(action)
+
+    # An accepted terminator boundary is a new occurrence, regardless of code/UV equality.
+    boundary = _batch()
+    boundary["observation.images.image"] = boundary["skill_decoder_image"]
+    boundary["observation.images.wrist_image"] = boundary["skill_decoder_wrist"]
+    boundary["observation.state"].fill_(2.)
+    boundary["skill_decoder_state"].fill_(20.)
+    wrapper._pending_advance = {0}
+    wrapper._action_queue.clear()
+    wrapper._activate_pending_advances(boundary, torch.device("cpu"), seed_history=True)
+    assert [record["codebook_token"] for record in wrapper.get_skill_trace()] == [0, next_code]
+    assert wrapper._skill_step == [0] and wrapper._executed_skill_steps == [0]
+    assert wrapper._skill_order == [1]
+    torch.testing.assert_close(wrapper._predictor_previous_codes, torch.tensor([0]))
+    torch.testing.assert_close(wrapper._terminator_start_states[0], torch.full((8,), 20.))
+    torch.testing.assert_close(wrapper._terminator_normalized_start_states[0], torch.full((8,), 2.))
+    assert terminator.resets[-1][0] == [0] and terminator.resets[-1][2] is True
+
+    wrapper.select_action(boundary)
+    assert len(expert.contexts) == 2
+    torch.testing.assert_close(expert.contexts[-1]["skill_focus_uv"], torch.tensor([next_uv]))
+    torch.testing.assert_close(expert.contexts[-1]["skill_start_state_normalized"], torch.full((1, 8), 2.))
+    torch.testing.assert_close(terminator.contexts[-1]["start_state"], torch.full((1, 8), 20.))
+    torch.testing.assert_close(terminator.contexts[-1]["normalized_start_state"], torch.full((1, 8), 2.))
+    torch.testing.assert_close(terminator.contexts[-1]["goal_uv"], torch.tensor([next_uv]))
+
+
 @pytest.mark.parametrize('label', ['vanila_vision_only_pi05vlm', 'vanila_skill_uv_pi05vlm'])
 def test_uniform_pi05_vanila_rollout_needs_only_current_observations_and_uv(label):
     class Expert(_FakeExpert):

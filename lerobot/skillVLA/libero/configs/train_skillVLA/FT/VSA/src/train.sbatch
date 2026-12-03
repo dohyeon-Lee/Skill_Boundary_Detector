@@ -46,6 +46,9 @@ echo "dataset   : ${SKILLVLA_DATASET_DIR}"
 if [ "${FREEZE_EXPERT}" = true ]; then
   echo "frozen    : ALL Expert layers (including terminal layers), final Expert norm, action I/O, time MLP, skill broadcast"
   echo "trainable : Cond, bottleneck, visual bridge, and other normally trainable FT modules/auxiliary heads"
+elif [ "${TRAIN_SKILL_PREFIX_ONLY:-false}" = true ]; then
+  echo "frozen    : action-side Expert layers, final Expert norm, action I/O and shared time/skill/proprio projections"
+  echo "trainable : first ${TRAINABLE_EXPERT_LAYERS} Expert layers, fullskill I/O/heads, Cond, bottleneck, bridges and auxiliaries"
 elif [ "${TRAIN_BRIDGE_LAYERS_AND_HEAD:-false}" = true ]; then
   echo "frozen    : all Expert layers without visual connections, final norm, action input and time/skill/goal/proprio projections"
   echo "trainable : actual vision-connected Expert layers, action output head, Cond, bottleneck, bridges and auxiliaries"
@@ -85,6 +88,7 @@ if [ ! -e "${SKILLVLA_DATASET_DIR}" ]; then
 fi
 
 source "${PROJECT_ROOT}/lerobot/skillVLA/libero/configs/src/stage_skillvla_dataset.sh"
+export SKILLVLA_STAGE_DEREFERENCE_SYMLINKS="${DATASET_STAGING_DEREFERENCE:-false}"
 stage_skillvla_dataset_on_node "${SKILLVLA_DATASET_DIR}" "NewTask FT dataset"
 SKILLVLA_DATASET_DIR="${STAGED_SKILLVLA_DATASET_DIR}"
 echo "staged dataset: ${SKILLVLA_DATASET_DIR}"
@@ -119,6 +123,7 @@ else
     --policy.vsa_top_crop_zoom="${VSA_TOP_CROP_ZOOM}"
     --policy.bspline_gripper_action="${BSPLINE_GRIPPER_ACTION:-false}"
     --policy.newtask_ft_freeze_skill_core="${FREEZE_SKILL_CORE:-false}"
+    --policy.newtask_ft_train_skill_prefix_only="${TRAIN_SKILL_PREFIX_ONLY:-false}"
     --policy.newtask_ft_train_bridge_layers_and_head="${TRAIN_BRIDGE_LAYERS_AND_HEAD:-false}"
     --policy.newtask_ft_unfreeze_action_head="${UNFREEZE_ACTION_HEAD}"
     --policy.newtask_ft_unfreeze_skill_layers="${UNFREEZE_SKILL_LAYERS}"
@@ -185,6 +190,9 @@ TRAIN_ARGS+=(
 )
 if [ -n "${DATALOADER_MULTIPROCESSING_CONTEXT:-}" ]; then
   TRAIN_ARGS+=(--dataloader_multiprocessing_context="${DATALOADER_MULTIPROCESSING_CONTEXT}")
+fi
+if [ -n "${DROID_IDLE_FILTER:-}" ]; then
+  TRAIN_ARGS+=(--droid_idle_filter="${DROID_IDLE_FILTER}")
 fi
 
 MULTI_GPU_ARGS=()

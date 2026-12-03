@@ -51,7 +51,14 @@ def atomic_json(path, value):
 
 
 def settings(config):
-    requested = str(config.get('fsq_checkpoint', '')).strip()
+    stage = str(config.get('mode', 'pt')).lower()
+    if stage not in {'pt', 'ft'}:
+        raise ValueError('SkillVLA build mode must be pt or ft')
+    if stage == 'ft' and not config.get('build'):
+        helper = runpy.run_path(str(CONFIGS/'train_skillVLA/FT/src/data.py'))
+        config = helper['encoding_config'](config,helper['plan'](config))
+    build_config = config.get('build', {}) if stage == 'ft' else config
+    requested = str(build_config.get('fsq_checkpoint', '')).strip()
     if not requested:
         raise ValueError('Select fsq_checkpoint in train_skillVLA/build_data/train_skillVLA_config.yaml first')
     project = Path(config.get('project_root', ROOT))
@@ -64,9 +71,58 @@ def settings(config):
     expected = project / config['outputs_root'] / 'FSQ' / checkpoint.parent.name / checkpoint.name
     if checkpoint.resolve() != expected.resolve():
         raise ValueError(f'FSQ checkpoint must be under configured outputs_root/FSQ: {expected}')
-    plan = FSQ_PLAN['build_settings'](dict(config, models=[checkpoint.parent.name],
+    prior_config = dict(config)
+    if stage == 'ft':
+        # Validate the original FSQ weights/training provenance independently of
+        # the new corpus. Its labels must remain in the PT codebook.
+        saved = json.loads((checkpoint.parent.parent / '.contracts' / (checkpoint.parent.name+'.json')).read_text())
+        prior_config.update(target_dataset=Path(saved['dataset']).name,
+            droid_dataset={**config.get('droid_dataset', {}), 'group': 'all'})
+    plan = FSQ_PLAN['build_settings'](dict(prior_config, models=[checkpoint.parent.name],
         checkpoint=int(match[1]), camera='exterior_1', output_name='build_preflight', device='cpu'))
     row = plan['models'][0]
+    if stage == 'ft':
+        target = project / config['dataset_root'] / config['target_dataset']
+        requested_skillset = str(build_config.get('skillset', '')).strip()
+        if not requested_skillset:
+            raise ValueError('Select build.skillset: a completed SBD skillset for the FT dataset')
+        skillset = Path(requested_skillset).expanduser()
+        if not skillset.is_absolute():
+            skillset = project / skillset
+        expected_root = project / config['dataset_root'] / 'FSQ_dataset' / target.name
+        if not skillset.resolve().is_relative_to(expected_root.resolve()):
+            raise ValueError(f'FT skillset must belong to the selected dataset under {expected_root}')
+        if not ((skillset/'.complete').is_file() and (skillset/'skillset_manifest.json').is_file()
+                and (skillset/'skills').is_dir()):
+            raise FileNotFoundError(f'Completed FT skillset required: {skillset}')
+        shared = runpy.run_path(str(CONFIGS.parents[1] / 'libero/configs/train_skills/src/train_skills_config.py'))
+        if build_config.get('reference_checkpoint'):
+            role = {'vsa':'VSA','predictor':'Predictor'}[str(build_config['reference_component']).lower()]
+            selector = build_config['reference_checkpoint']
+        else:
+            role = 'VSA' if config.get('warm_start', {}).get('vsa_checkpoint') else 'Predictor'
+            selector = config.get('warm_start', {}).get(role.lower()+'_checkpoint')
+        if isinstance(selector, dict):
+            prior = shared['resolve_run_checkpoint'](project / config['outputs_root'], role,
+                selector, field='warm_start.'+role.lower()+'_checkpoint')
+        elif isinstance(selector, str) and selector.strip():
+            prior = Path(selector).expanduser()
+            if not prior.is_absolute():
+                prior = project / prior
+        else:
+            prior = None
+        if prior is None:
+            raise ValueError('Select a PT warm_start checkpoint to verify the FT codebook')
+        prior = Path(prior)
+        source = json.loads((prior/'config.json').read_text())
+        if source.get('skill_code_space_id') != sha(checkpoint):
+            raise ValueError('FT FSQ weights differ from the selected VSA PT codebook')
+        if source.get('skill_fsq_levels') != row['levels']:
+            raise ValueError('FT FSQ levels differ from the selected VSA PT checkpoint')
+        ids = shared['resolve_training_episodes'](config, target)
+        FSQ_PLAN['TRAIN']['FSQ_ACTION']['validate_pose_source'](target, row['action_space'])
+        row.update(dataset_dir=str(target), skillset=str(skillset), episode_ids=ids, fk_review=None,
+                   build_stage='ft', prior_policy_checkpoint=str(prior),prior_policy_component=role)
     levels = ''.join(map(str, row['levels']))
     group = config.get('droid_dataset', {}).get('group', 'all')
     suffix = '' if group == 'all' else '_' + group
@@ -74,7 +130,12 @@ def settings(config):
     if offset.shape != (3,) or not np.isfinite(offset).all():
         raise ValueError('tcp_offset_m must contain three finite metre values')
     tcp_tag = 'tcp150' if np.array_equal(offset,[0.,0.,.150]) else 'tcp_'+'_'.join(f'{v*1000:g}' for v in offset)
-    name = config.get('output_name') or f'FSQ{levels}_{row["action_space"]}_{int(match[1])}_pt{suffix}_{tcp_tag}'
+    name = config.get('output_name') or f'FSQ{levels}_{row["action_space"]}_{int(match[1])}_{stage}{suffix}_{tcp_tag}'
+    if stage == 'ft':
+        name = config.get('dataset', {}).get('run') or name
+        if row['episode_ids'] is not None and not config.get('dataset', {}).get('run'):
+            selection = hashlib.sha256(json.dumps(row['episode_ids']).encode()).hexdigest()[:10]
+            name += '_sel' + selection
     name = FSQ_PLAN['folder'](name)
     output = project / config['dataset_root'] / 'skillvla' / config['target_dataset'] / name
     return dict(row, output=str(output), output_name=name, tcp_offset_m=offset.tolist(), target_image_size=224,
@@ -147,6 +208,9 @@ def _build(plan, device, guard):
         target_image_size=plan['target_image_size'], uv_normalization='image_edges_after_letterbox',
         calibration_sha256={str(p.relative_to(source)):sha(p) for p in sorted((source/'meta/droid/episodes').glob('*.npz'))},
         videos_reencoded=False, gripper_switch_threshold=0.5)
+    if plan.get('build_stage') == 'ft':
+        contract.update(stage='ft', prior_policy_checkpoint=plan['prior_policy_checkpoint'],
+                        prior_policy_component=plan['prior_policy_component'])
     def check_owner(folder):
         owner = folder / 'build_contract.json'
         if not owner.is_file() or json.loads(owner.read_text()) != contract:
@@ -377,7 +441,14 @@ def main():
     parser.add_argument('--run', action='store_true')
     parser.add_argument('--device', choices=['cpu', 'cuda'], default='cuda')
     args = parser.parse_args()
-    plan = settings(FSQ_PLAN['load_config'](args.config))
+    config = FSQ_PLAN['load_config'](args.config)
+    automatic_ft = config.get('mode') == 'ft' and not config.get('build')
+    if automatic_ft:
+        helper = runpy.run_path(str(CONFIGS/'train_skillVLA/FT/src/data.py'))
+        preparation = helper['plan'](config)
+        if not args.run:
+            print(json.dumps(preparation,indent=2))
+            return
     if args.run:
         from types import SimpleNamespace
         from lerobot.utils import gpu_memory_guard as guard
@@ -386,8 +457,12 @@ def main():
             if exit_code is not None:
                 raise SystemExit(exit_code)
             guard.apply_budget()
+        if automatic_ft:
+            config = helper['prepare'](config,preparation)
+        plan = settings(config)
         build(plan, device=args.device)
     else:
+        plan = settings(config)
         print(json.dumps(plan, indent=2))
 
 

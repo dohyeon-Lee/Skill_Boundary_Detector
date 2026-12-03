@@ -204,7 +204,7 @@ def selection(config_path, *, all_episodes=False, selected_episodes=False, compa
 STYLE = """<style>
 *{box-sizing:border-box}body{background:#10151e;color:#e6edf5;max-width:1800px;margin:auto;padding:20px;text-align:center}
 .card{background:#192231;color:#e6edf5;border-color:#344153;overflow:visible}.cap{font-size:16px;color:#c8d6e8;font-weight:600}
-.player-status{color:#b4c6dc}.episode-player>.skill-track,.video-focus .skill-badge,.boundary-flash{display:none}
+.player-status{color:#b4c6dc}.episode-player>.skill-track,.video-focus .skill-badge{display:none}
 .comparison-columns{display:grid;grid-template-columns:repeat(var(--columns),minmax(0,1fr));gap:14px;margin-top:14px}
 .comparison-column{min-width:0;background:#111a28;padding:12px;border-radius:8px}.comparison-column h3{margin:0 0 8px}
 .comparison-current{height:32px;line-height:32px;font-weight:700}.comparison-caption{font-size:12px;color:#b7c9de;min-height:40px;overflow-wrap:anywhere}
@@ -259,7 +259,8 @@ def render(plan, reference, builds, groups):
     for group in groups:
         episode, ref = group["episode_id"], group["reference"]
         video = _episode_video_metadata(raw, meta, reference["manifest"].get("image_key", "observation.images.image"),
-                                        episode, output, fps, clip_cache_dir=assets / "videos")
+                                        episode, output, fps,
+                                        clip_cache_dir=None if plan.get('reuse_source_videos') else assets / "videos")
         media = render_skillset_card(ref["skills"], None, None, episode_video=video, show_frames=False)
         media.pop("timeline_svg", None)
         marker = f"SBD_COMPARISON_{episode}_{len(cards)}"
@@ -296,7 +297,7 @@ def render(plan, reference, builds, groups):
         extras.append((marker, f"<div class='comparison-columns' style='--columns:{len(builds)}'>{''.join(columns)}</div>"))
         records.append({k: group[k] for k in ("episode_id", "original", "task_id", "task_episode") } | {"variants": variants})
         print(f"[SBD comparison] {len(cards)}/{len(groups)} · task {ref['task_id']} · episode {episode}", flush=True)
-    save_gallery(output, f"LIBERO FT SBD 비교 · {len(groups)} episodes", cards)
+    save_gallery(output, plan.get('title',f"LIBERO FT SBD 비교 · {len(groups)} episodes"), cards)
     report = output / "index.html"
     content = report.read_text()
     for marker, extra in extras:

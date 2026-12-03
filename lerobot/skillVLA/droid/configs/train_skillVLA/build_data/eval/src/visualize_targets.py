@@ -46,16 +46,38 @@ def settings(path):
     episode = cfg.get('episode_id')
     if episode is not None and (type(episode) is not int or episode < 0):
         raise ValueError('episode_id must be a nonnegative converted episode ID')
-    resolver = runpy.run_path(str(ROOT / 'lerobot/skillVLA/libero/configs/train_skillVLA/PT/src/stage1_train_config.py'))
-    training_yaml = CONFIGS / 'train_skillVLA/PT/VSA/vsa_train_config.yaml'
-    training = resolver['load_stage1_component_config'](training_yaml)
-    name = cfg.get('dataset_run', '')
-    if name:
-        if not isinstance(name, str) or Path(name).name != name or name in ('.', '..'):
-            raise ValueError('dataset_run must be a single existing build folder name')
-        training['dataset']['run'] = name
-    resolved = resolver['build_launch_settings'](training, training_yaml)
-    dataset = Path(resolved['skillvla_dataset_dir'])
+    if cfg.get('ft_common_config') or cfg.get('dataset_build'):
+        if cfg.get('dataset_build'):
+            build=Path(cfg['dataset_build'])
+            if not build.is_absolute():
+                build=Path(path).resolve().parent/build
+            dataset=build/'skillvla'
+        else:
+            common=Path(cfg['ft_common_config'])
+            if not common.is_absolute():
+                common=Path(path).resolve().parent/common
+            loader=runpy.run_path(str(CONFIGS/'train_skills/src/train_skills_config.py'))
+            helper=runpy.run_path(str(CONFIGS/'train_skillVLA/FT/src/data.py'))
+            dataset=Path(helper['plan'](loader['load_config'](common))['output'])/'skillvla'
+        # Preview data directly, without selecting an FT freeze variant or
+        # requiring still-pending VSA100k weights. No policy is constructed.
+        info=json.loads((dataset/'meta/info.json').read_text())
+        stats=json.loads((dataset/'meta/stats.json').read_text())
+        spatial=stats[info['skill_spatial_state_key']]
+        resolved=dict(dino_image_size=info['skill_target_image_size'],
+            chunk_end_state_q01=json.dumps(spatial['q01']),chunk_end_state_q99=json.dumps(spatial['q99']),
+            architecture_label='saved DROID FT TCP150 targets')
+    else:
+        resolver = runpy.run_path(str(ROOT / 'lerobot/skillVLA/libero/configs/train_skillVLA/PT/src/stage1_train_config.py'))
+        training_yaml = CONFIGS / 'train_skillVLA/PT/VSA/vsa_train_config.yaml'
+        training = resolver['load_stage1_component_config'](training_yaml)
+        name = cfg.get('dataset_run', '')
+        if name:
+            if not isinstance(name, str) or Path(name).name != name or name in ('.', '..'):
+                raise ValueError('dataset_run must be a single existing build folder name')
+            training['dataset']['run'] = name
+        resolved = resolver['build_launch_settings'](training, training_yaml)
+        dataset = Path(resolved['skillvla_dataset_dir'])
     run = dataset.parent
     for filename in ('skill_focus_uv.npz', 'skill_latents.npz', 'build_verified.json'):
         if not (run / filename).is_file():

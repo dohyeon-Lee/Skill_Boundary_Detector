@@ -1,0 +1,6 @@
+# Language-free PT predictor uses one constant interaction prompt.
+# Skill/UV labels must come from the same CALVIN FSQ/spatial build as VSA.
+stage1_common: true
+stage1_component: Predictor
+predictor_mode: 2
+language_prompt: Interact with objects

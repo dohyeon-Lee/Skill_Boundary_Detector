@@ -24,7 +24,7 @@ for(const prefix of ["","/slurm"]){
   const document={getElementById:id=>ids.get(id)||null,querySelectorAll:()=>[],createElement:()=>new Element()};
   ids.get("job-template").content={firstElementChild:new Element()};
   ids.get("settings-form").elements={namedItem:()=>new Element()};
-  lists=["running","pending","ended","training-running","training-ended"].map(id=>ids.get(id));
+  lists=["running","pending","ended","training-running","evaluation-running","training-ended"].map(id=>ids.get(id));
   const allocation={key:"123@start",job_id:"123",job_name:"allocation",state:"RUNNING",group:"running",terminal:false,
     display_name:"GPU allocation",delivery:{status:"none"},can_cancel:true,outputs:[],prompt:"saved allocation prompt",armed:false};
   const trainer={...allocation,key:"training:one",kind:"training",group:"training-running",can_cancel:true,
@@ -80,6 +80,22 @@ for(const prefix of ["","/slurm"]){
   backend.gpu.devices[0].stale=true;backend.gpu.errors=["node200: timeout"];
   await vm.runInContext("load()",context);
   assert.match(ids.get("training-running").children[0].querySelector(".job-gpus").children[0].children[3].textContent,/조회 지연 · 마지막 값/);
+  // Two GPUs share an allocation, but each evaluation can own only one.
+  // Show both devices' totals without attributing a sibling's VRAM to this run.
+  backend.gpu.devices.push({...backend.gpu.devices[0],index:7,used_gib:31.5,free_gib:147.5,
+    processes:[{pid:202,run_id:"b".repeat(32),used_gib:31.5}]});
+  await vm.runInContext("load()",context);
+  const evalGPUs=ids.get("training-running").children[0].querySelector(".job-gpus").children;
+  const allocationGPUs=ids.get("running").children[0].querySelector(".job-gpus").children;
+  assert.equal(evalGPUs.length,2,"both GPUs remain visible for an individual evaluation");
+  assert.equal(allocationGPUs.length,2,"both GPUs remain visible on the allocation");
+  assert.match(evalGPUs[0].children[1].textContent,/이 실행 사용 20.5 GiB/);
+  assert.match(evalGPUs[0].children[4].textContent,/다른 실행 포함.*사용 80.5 GiB/);
+  assert.match(evalGPUs[1].children[1].textContent,/프로세스 미관측 · 다른 실행 사용 중/);
+  assert.doesNotMatch(evalGPUs[1].children[1].textContent,/이 실행 사용 31.5/);
+  assert.match(evalGPUs[1].children[4].textContent,/다른 실행 포함.*사용 31.5 GiB/);
+  assert.match(allocationGPUs[1].children[1].textContent,/사용 31.5 GiB/);
+  backend.gpu.devices.pop();
   const section=ids.get("section-training-running");
   if(prefix)assert.equal(section.open,false,"collapsed preference must survive a new page load");
   section.open=false;section.listeners.toggle();
@@ -115,5 +131,45 @@ for(const prefix of ["","/slurm"]){
   await vm.runInContext("load()",context);
   assert.equal(allocCard.querySelector(".job-gpus").children.length,1);
   assert.equal(allocCard.querySelector(".job-gpus").children[0].textContent,"VRAM 조회 지연 · 다음 확인을 기다리는 중","never display another allocation's VRAM");
+
+  // A just-started evaluation belongs on the right even before progress exists.
+  const evaluator={...trainer,key:"training:evaluation",run_id:"e".repeat(32),
+    job_name:"worker",display_name:"rollout model",group:"training-running",state:"RUNNING",terminal:false,
+    work_dir:"/repo/PT/eval",outputs:[],prompt:"",delivery:{status:"none"}};
+  const learner={...trainer,key:"training:learning",run_id:"f".repeat(32),
+    job_name:"stage1",display_name:"learning model",group:"training-running",state:"RUNNING",terminal:false,
+    work_dir:"/repo/PT/VSA",outputs:["/repo/weights"],prompt:"",delivery:{status:"none"}};
+  backend.jobs.push(evaluator,learner);
+  await vm.runInContext("load()",context);
+  assert.equal(ids.get("label-training-running").textContent,2);
+  assert.equal(ids.get("label-learning-running").textContent,1);
+  assert.equal(ids.get("label-evaluation-running").textContent,1);
+  const evalCard=ids.get("evaluation-running").children[0];
+  assert.equal(evalCard.querySelector(".cancel").textContent,"이 평가 종료");
+  assert.equal(ids.get("training-running").children[0].querySelector("h3").textContent,"learning model");
+  evalCard.querySelector(".prompt").value="keep my unsaved evaluation instruction";
+  evalCard.querySelector(".prompt").listeners.input();
+  evaluator.work_dir="/repo/PT/VSA";
+  await vm.runInContext("load()",context);
+  assert.equal(ids.get("evaluation-running").children.length,0);
+  assert.equal(ids.get("empty-evaluation-running").hidden,false);
+  assert.equal(ids.get("training-running").children[0],evalCard,"reclassification moves the existing card");
+  assert.equal(evalCard.querySelector(".prompt").value,"keep my unsaved evaluation instruction");
+  evaluator.outputs=["/repo/FT/eval/outputs/model"];
+  await vm.runInContext("load()",context);
+  assert.equal(ids.get("evaluation-running").children[0],evalCard);
+  ids.get("search").value="learning model";
+  await vm.runInContext("render()",context);
+  assert.equal(ids.get("label-learning-running").textContent,1);
+  assert.equal(ids.get("label-evaluation-running").textContent,0);
+  assert.equal(evalCard.hidden,true);
+  ids.get("search").value="";
+  evaluator.terminal=true;evaluator.state="COMPLETED";evaluator.group="training-ended";
+  await vm.runInContext("load()",context);
+  assert.equal(ids.get("evaluation-running").children.length,0);
+  assert.equal(ids.get("training-ended").children[1],evalCard);
+  assert.equal(vm.runInContext('isEvaluation({evaluation_progress:{kind:"sbd"}})',context),true);
+  assert.equal(vm.runInContext('isEvaluation({evaluation_progress:{kind:"sbd_build"}})',context),false);
+  assert.equal(vm.runInContext('isEvaluation({work_dir:"/repo/eval",conversion_progress:{}})',context),false);
 }
 console.log("Slurm UI passed: isolated routes, trainer prompts, allocation cancellation, completion display and persistent section toggles.");
