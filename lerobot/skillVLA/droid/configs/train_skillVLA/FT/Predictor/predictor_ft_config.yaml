@@ -11,6 +11,9 @@ training:
   schedule: {steps: 20000, lr_mode: warmup_constant, warmup_steps: 500, log_every: 100, save_every: 1000}
   keep_checkpoints: 1
   protect_checkpoints: [5000, 10000, 20000]
+  hf_checkpoint_sync:
+    enabled: true
+    repo: Dohyeon-Lee-02/SkillVLA-checkpoints
 logging:
   wandb: {enable: true, project: DROID_SkillVLA_FT}
 slurm: {gres: 'gpu:1', cpus: 16, memory: 128G, time: '48:00:00'}
