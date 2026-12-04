@@ -67,6 +67,12 @@ def pipeline(recipe, settings, phase, component):
         if component == 'VSA':
             params.update(newtask_ft_enabled=True,
                 newtask_ft_freeze_expert=settings['freeze_expert'],
+                newtask_ft_freeze_skill_core=settings['freeze_skill_core'],
+                newtask_ft_train_skill_prefix_only=settings['train_skill_prefix_only'],
+                newtask_ft_train_bridge_layers_and_head=settings['train_bridge_layers_and_head'],
+                newtask_ft_unfreeze_action_head=settings['unfreeze_action_head'],
+                newtask_ft_unfreeze_skill_layers=settings['unfreeze_skill_layers'],
+                newtask_ft_full_unfreeze=settings['full_unfreeze'],
                 newtask_ft_skill_flow_loss=settings['skill_flow_loss'],
                 newtask_ft_visual_aux_loss=settings['visual_aux_loss'],
                 vlm_termination_loss_weight=settings['vlm_termination_loss_weight'])

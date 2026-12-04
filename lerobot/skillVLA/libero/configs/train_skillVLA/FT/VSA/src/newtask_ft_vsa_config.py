@@ -528,6 +528,10 @@ def build_settings(config: dict, *, _allow_joint_adaptation: bool = False) -> di
         "train_exclude_nodes": ",".join(as_list(config.get("train_exclude_nodes", []))),
     }, dataset_dir, run_key='run_name', output_key='output_dir')
     from skillvla_backend import finalize
+    if config.get('skillvla_backbone', 'pi05').startswith('groot_'):
+        depth = int(source['groot_native_settings']['expert_layers'])
+        settings['trainable_expert_layers'] = (0 if freeze_expert else depth // 2
+                                              if freeze_skill_core else depth)
     settings['pi_base'] = checkpoint if config.get('skillvla_backbone', 'pi05') == 'pi05' else project_root / str(config['warm_start']['pi_base'])
     return finalize(config, settings)
 

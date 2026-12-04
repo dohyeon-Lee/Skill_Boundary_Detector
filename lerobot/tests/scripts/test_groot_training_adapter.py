@@ -117,7 +117,10 @@ def test_native_optimizer_roundtrip(tmp_path):
     torch.testing.assert_close(parameter, restored_parameter, rtol=0, atol=0)
 
 
-def test_native_processor_statistics_masks_and_save_reload(tmp_path, monkeypatch):
+@pytest.mark.parametrize("mode", ["ft", "pt"])
+def test_native_processor_statistics_masks_and_save_reload(tmp_path, monkeypatch, mode):
+    import copy
+    import groot_config
     from types import SimpleNamespace
     from lerobot.configs.types import FeatureType, PolicyFeature
     from lerobot.lerobot_types import TransitionKey as K
@@ -135,8 +138,27 @@ def test_native_processor_statistics_masks_and_save_reload(tmp_path, monkeypatch
     action_stats = stats(7)
     action_stats["q01"][-1] = -1
     action_stats["min"][-1], action_stats["max"][-1] = -1, 1
-    pre, post = make_dataset_processors(config, {"observation.state": stats(8), "action": action_stats},
-                                        SimpleNamespace(), horizon=10)
+    target_stats = {"observation.state": stats(8), "action": action_stats}
+    pt_stats = copy.deepcopy(target_stats)
+    pt_stats["observation.state"]["q01"][:] = -1
+    pt_stats["action"]["q01"][:-1] = -1
+    settings = groot_config.build_settings({
+        "stage": "ft", "project_root": str(tmp_path),
+        "warm_start": {"run_name": "our_pt", "checkpoint": "100000"},
+        "training": {"normalization_stats": mode},
+    })
+    pt_path = Path(settings["initial_checkpoint"]) / "pretrained_model"
+    pt_pre, pt_post = make_dataset_processors(config, pt_stats, SimpleNamespace(), horizon=10)
+    pt_pre.save_pretrained(pt_path)
+    pt_post.save_pretrained(pt_path)
+    noop = lambda *args, **kwargs: None
+    native = SimpleNamespace(make_train_eval_datasets=noop, make_accelerator=noop,
+                             update_last_checkpoint=noop, make_pre_post_processors=noop,
+                             make_policy=noop, WandBLogger=object)
+    monkeypatch.setattr(GrootConfig, "get_scheduler_preset", GrootConfig.get_scheduler_preset)
+    _hooks.install(native, settings, noop)
+    config._runtime_dataset_meta = SimpleNamespace()
+    pre, post = native.make_pre_post_processors(policy_cfg=config, dataset_stats=target_stats)
     pack = next(step for step in pre.steps if isinstance(step, pg.GrootN17PackInputsStep))
     action = torch.full((1, 10, 7), .25)
     action[0, :, -1] = torch.tensor([-1., 1.] * 5)  # our data: open=-1, close=+1
@@ -149,7 +171,9 @@ def test_native_processor_statistics_masks_and_save_reload(tmp_path, monkeypatch
     with torch.no_grad():
         packed = pack(transition())
     assert packed[K.OBSERVATION]["state"].shape == (1, 1, 132)
-    torch.testing.assert_close(packed[K.OBSERVATION]["state"][..., :8], torch.full((1, 1, 8), -.5))
+    expected = .25 if mode == "pt" else -.5
+    torch.testing.assert_close(packed[K.OBSERVATION]["state"][..., :8], torch.full((1, 1, 8), expected))
+    torch.testing.assert_close(packed[K.ACTION][:, :9, :6], torch.full((1, 9, 6), expected))
     video = packed[K.OBSERVATION]["video"]
     assert not video[:, :, 0].any() and (video[:, :, 1] == 255).all()
     assert packed[K.ACTION].shape == (1, 40, 132)
@@ -178,20 +202,33 @@ def test_native_processor_statistics_masks_and_save_reload(tmp_path, monkeypatch
 
 
 @pytest.mark.parametrize("lr", [1e-4, 1.6e-5])
-def test_actual_native_cli_accepts_generated_training_arguments(tmp_path, lr):
-    import draccus
+@pytest.mark.parametrize("stage", ["pt", "ft"])
+def test_actual_native_cli_accepts_generated_training_arguments(tmp_path, lr, stage, monkeypatch):
+    from lerobot.configs import parser
     from lerobot.configs.train import TrainPipelineConfig
     from lerobot.policies.groot.configuration_groot import GrootConfig
     import groot_config
     settings = groot_config.build_settings({
-        "stage": "pt", "project_root": str(tmp_path), "training": {"optimizer": {"base_lr": lr}},
+        "stage": stage, "project_root": str(tmp_path), "training": {"optimizer": {"base_lr": lr}},
+        "warm_start": {"run_name": "our_pt", "checkpoint": "100000"},
     })
+    if stage == "ft":
+        # A PT checkpoint with frozen backbones must still accept FT overrides.
+        GrootConfig(device="cpu", tune_llm=False, tune_visual=False).save_pretrained(
+            Path(settings["initial_checkpoint"]) / "pretrained_model")
     args = [arg.replace('--policy.device="cuda"', '--policy.device="cpu"')
             for arg in groot_config.trainer_args(settings)]
-    config = draccus.parse(TrainPipelineConfig, args=args)
+    monkeypatch.setattr(sys, "argv", ["groot-test", *args])
+    @parser.wrap()
+    def parse_config(cfg: TrainPipelineConfig):
+        cfg._resolve_pretrained_from_cli()
+        return cfg
+    config = parse_config()
     assert config.policy.type == "groot"
     assert isinstance(config.policy, GrootConfig)
     assert config.policy.dtype == torch.float32 and config.policy.use_bf16
+    assert config.policy.tune_llm == config.policy.tune_visual == (stage == "ft")
+    assert config.policy.tune_projector and config.policy.tune_diffusion_model and config.policy.tune_vlln
     assert config.policy.base_model_path == settings["base_checkpoint"] and not config.policy.use_relative_actions
     assert config.policy.action_decode_transform is None
     assert config.policy.chunk_size == config.policy.n_action_steps == 10
@@ -201,7 +238,7 @@ def test_actual_native_cli_accepts_generated_training_arguments(tmp_path, lr):
     assert optimizer.betas == (0.9, 0.999)
     assert optimizer.eps == 1e-8 and optimizer.weight_decay == 1e-5
     assert config.accelerator.gradient_accumulation.steps == 16
-    assert config.steps == 1600000
+    assert config.steps == settings["steps"] * 16
 
 
 def test_resume_keeps_saved_statistics_and_training_mode(tmp_path, monkeypatch):

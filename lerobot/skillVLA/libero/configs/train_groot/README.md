@@ -53,10 +53,12 @@ after a successful native-library import; all other failures remain fatal.
   rotation or extra spatial crop is applied. Our converted gripper targets
   already use the simulator's open -1/close +1 convention, so training explicitly
   disables NVIDIA's extra zero-close [0, 1] gripper decode transform.
-- `training.tuning: default` uses the upstream default: frozen language/vision
-  backbone, trainable projector + action head + VL norm/projector.
-  `full` additionally trains language/vision. This is not Molmo's full-tuning
-  default. Change `run.suffix` when comparing recipes.
+- FT defaults to `training.tuning: full`: language, vision, projector and action
+  expert are all trainable, matching our ordinary pi0.5 FT. These FT runs add
+  `_full` to their names so historical frozen-backbone outputs remain separate.
+  PT retains `training.tuning: default`, the upstream frozen language/vision
+  backbone with trainable projector + action head + VL norm/projector.
+  Set FT tuning explicitly to `default` to use that historical recipe.
 - Upstream AdamW, flow-matching objective and precision are preserved: FP32
   model parameters and BF16 autocast. There is no Molmo Kahan optimizer and no
   claim that a given microbatch fits a 24/48GB GPU.
@@ -191,10 +193,20 @@ zero-close [0, 1] checkpoints retain their native conversion. Use a fresh eval
 ## FT normalization statistics probe
 
 Set `training.normalization_stats: ft | pt` in the FT YAML. Default `ft`
-uses the grounded FT dataset statistics and preserves existing run names.
+uses the grounded FT dataset statistics.
 Selecting `pt` reads the warm-start checkpoint's saved state/action statistics
 and adds `_ptstats` to the run name (before the backend suffix, when present).
 Both input normalization and action unnormalization use the selected statistics,
 saved in each checkpoint. Grounding is inherited independently from PT. Resume
 retains its own FT checkpoint's processors and rejects changing modes; historical
 FT checkpoints are treated as `ft`. Existing outputs are not converted.
+
+```yaml
+training:
+  tuning: full
+  normalization_stats: ft  # ft: FT dataset statistics; pt: saved PT statistics
+```
+
+Statistics selection does not change which parameters are trainable. Full FT
+uses a separate `_full` output name in both modes; PT statistics additionally
+add `_ptstats`.

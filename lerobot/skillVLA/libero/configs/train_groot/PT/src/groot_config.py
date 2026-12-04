@@ -127,7 +127,7 @@ def build_settings(config: dict[str, Any], smoke: bool = False) -> dict[str, Any
     gpus = _integer(dl.get("gpus", 1), "gpus")
     if batch % (micro * gpus):
         raise ValueError("Global batch_size must be divisible by micro_batch_size * gpus.")
-    tuning = training.get("tuning", "default")
+    tuning = training.get("tuning", "full" if stage == "ft" else "default")
     if tuning not in {"default", "full"}:
         raise ValueError("training.tuning must be default or full.")
     checkpointing = _boolean(training.get("gradient_checkpointing", True), "gradient_checkpointing")
@@ -186,6 +186,9 @@ def build_settings(config: dict[str, Any], smoke: bool = False) -> dict[str, Any
         base = _path(project, model.get("checkpoint") or saved_base or "models/groot_n1_7_base")
         if not base.is_dir() and "checkpoint" not in model:
             base = project / "models/groot_n1_7_base"
+    # Keep full-backbone FT separate from historical frozen-backbone FT.
+    if stage == "ft" and tuning == "full":
+        run_name += "_full"
     if stage == "ft" and norm_stats == "pt":
         run_name += "_ptstats"
     if suffix:

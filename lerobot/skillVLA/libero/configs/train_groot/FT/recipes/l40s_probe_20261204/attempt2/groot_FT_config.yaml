@@ -1,0 +1,55 @@
+dataset_root: dataset_filtered
+outputs_root: outputs_filtered
+hf_dataset_repo: Dohyeon-Lee-02/SkillVLA
+hf_checkpoint_repo: Dohyeon-Lee-02/SkillVLA-checkpoints
+scheduler: slurm
+slurm_submit_mode: srun
+srun_gpu_memory_guard: true
+srun_gpu_reserve_gib: 0.3
+train_partition: debug
+train_qos: base_qos
+train_nodelist: node200
+train_exclude_nodes: []
+project_root: /data1/dohyeon/Skill_Boundary_Detector
+server: rllab
+stage: ft
+runtime:
+  venv: .venv_groot_lerobot
+  source: third_party/lerobot_groot
+warm_start:
+  run_name: bs16_libero_90_full_full_lab_lr_n1_7_lerobot
+  checkpoint: '100000'
+dataset:
+  name: libero_10_full_1
+  action_horizon: 10
+run:
+  suffix: l40s_probe_attempt2_20261204
+training:
+  normalization_stats: ft
+  tuning: full
+  dataloader:
+    batch_size: 16
+    micro_batch_size: 1
+    workers: 2
+    gpus: 1
+  gradient_checkpointing: true
+  optimizer:
+    base_lr: 1.6e-05
+  schedule:
+    steps: 3
+    lr_mode: warmup_constant
+    warmup_steps: 0
+    log_every: 1
+    save_every: 3
+  keep_checkpoints: 2
+  protect_checkpoints: []
+logging:
+  wandb:
+    enable: false
+    project: VLA_NewTask_FT
+    entity: ''
+slurm:
+  gres: gpu:1
+  cpus: 8
+  memory: 128G
+  time: '48:00:00'

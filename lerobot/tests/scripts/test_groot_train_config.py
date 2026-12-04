@@ -71,7 +71,11 @@ def test_shipped_yamls_preserve_user_recipe_and_isolate_environment():
         assert any(a.startswith('--policy.base_model_path=') for a in args)
         assert "--policy.use_relative_actions=false" in args
         assert '--policy.action_decode_transform="none"' in args
-        assert "--policy.tune_llm=false" in args and "--policy.tune_visual=false" in args
+        train_backbone = "true" if stage == "FT" else "false"
+        assert f"--policy.tune_llm={train_backbone}" in args
+        assert f"--policy.tune_visual={train_backbone}" in args
+        for component in ("projector", "diffusion_model", "vlln"):
+            assert f"--policy.tune_{component}=true" in args
         assert f"--steps={s['steps'] * s['accumulation_steps']}" in args
         if stage == "PT":
             assert s["proprio_grounding"] == "episode_start_xyz"
@@ -212,6 +216,21 @@ def test_ft_statistics_probe_defaults_and_isolates_runs(tmp_path, mode):
     assert selected["initial_checkpoint"] == default["initial_checkpoint"]
     assert selected["run_name"] != default["run_name"] if mode == "pt" else selected["run_name"] == default["run_name"]
     assert "_ptstats" in selected["run_name"] if mode == "pt" else "_ptstats" not in selected["run_name"]
+
+
+def test_full_ft_default_is_separate_from_historical_frozen_ft(tmp_path):
+    c = config(tmp_path, "ft")
+    full = MODULE.build_settings(c)
+    c["training"]["tuning"] = "default"
+    frozen = MODULE.build_settings(c)
+    assert full["tuning"] == "full"
+    assert full["initial_checkpoint"] == frozen["initial_checkpoint"]
+    assert full["output_dir"] != frozen["output_dir"]
+    assert full["run_name"] == frozen["run_name"].replace("_n1_7_lerobot", "_full_n1_7_lerobot")
+    assert "--policy.tune_llm=true" in MODULE.trainer_args(full)
+    assert "--policy.tune_visual=true" in MODULE.trainer_args(full)
+    assert "--policy.tune_llm=false" in MODULE.trainer_args(frozen)
+    assert "--policy.tune_visual=false" in MODULE.trainer_args(frozen)
 
 
 @pytest.mark.parametrize("mode", ["unknown", None, True])

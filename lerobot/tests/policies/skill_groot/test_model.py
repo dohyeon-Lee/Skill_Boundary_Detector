@@ -157,6 +157,49 @@ def test_ft_freezes_extra_uv_ffn_with_the_expert(monkeypatch):
     assert any(p.requires_grad for p in model.bottlenecks.parameters())
 
 
+@pytest.mark.parametrize("checkpointing", [False, True])
+def test_suffix_ft_preserves_skill_motion_and_adapts_action(monkeypatch, checkpointing):
+    from dataclasses import replace
+    config = replace(policy_config(), groot_uv_conditioning="attention_ffn",
+                     newtask_ft_enabled=True, newtask_ft_freeze_skill_core=True,
+                     newtask_ft_unfreeze_action_head=True,
+                     gradient_checkpointing=checkpointing)
+    model = tiny(monkeypatch, options=config).train()
+    prefix = model.expert.model.transformer_blocks[:model.split]
+    suffix = model.expert.model.transformer_blocks[model.split:]
+    assert all(not p.requires_grad for p in prefix.parameters())
+    assert all(p.requires_grad for p in suffix.parameters())
+    assert all(not block.training for block in prefix)
+    assert all(block.training for block in suffix)
+    for module in (model.plan_input, model.plan_head, model.skill_projection,
+                   model.uv_projection, model.uv_ffn_modulators,
+                   model.expert.state_encoder, model.expert.position_embedding,
+                   model.expert.model.timestep_encoder):
+        assert all(not p.requires_grad for p in module.parameters())
+    for module in (model.expert.action_encoder, model.expert.action_decoder,
+                   model.expert.model.proj_out_1, model.expert.model.proj_out_2):
+        assert all(p.requires_grad for p in module.parameters())
+    before = {name: p.detach().clone() for name, p in prefix.named_parameters()}
+    late = model.expert.model.transformer_blocks[-1].attn1.to_q.weight
+    late_before = late.detach().clone()
+    banks, uv, code, state, ids = inputs(model)
+    action = model.flow_loss(torch.randn(2, 3, 7), state, ids, code, uv, banks).mean()
+    plan = model.flow_loss(torch.randn(2, 5, 8), state, ids, code, uv, banks, planner=True).mean()
+    (action + plan).backward()
+    assert all(p.grad is None for p in prefix.parameters())
+    assert all(p.grad is None for p in model.plan_head.parameters())
+    for parameter in (late, model.bottlenecks[0].queries, model.bottlenecks[1].queries):
+        assert parameter.grad is not None and torch.isfinite(parameter.grad).all()
+        assert parameter.grad.abs().sum() > 0
+    optimizer = torch.optim.SGD((p for p in model.parameters() if p.requires_grad), lr=.01)
+    optimizer.step()
+    for name, parameter in prefix.named_parameters():
+        torch.testing.assert_close(parameter, before[name], rtol=0, atol=0)
+    assert not torch.equal(late, late_before)
+    model.eval()
+    assert not any(block.training for block in suffix)
+
+
 @pytest.mark.parametrize("variant", ["groot_integrate", "groot_seperate"])
 @pytest.mark.parametrize("checkpoint", [False, True])
 def test_native_action_and_plan_training_gradients(monkeypatch, variant, checkpoint):

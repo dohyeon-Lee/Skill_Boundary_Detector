@@ -19,6 +19,27 @@ from .contracts import aligned, fp32_region, native_compute, custom_compute
 from lerobot.utils.gradient_checkpointing import checkpoint_indices
 
 
+def apply_suffix_ft_freeze(model):
+    """Keep the shared skill half fixed and adapt the native action suffix.
+
+    GR00T N1.7 has 32 DiT blocks: the full-skill route exits after 16.
+    Bottlenecks and gated visual bridges remain trainable, including inputs
+    to frozen blocks. Native state/time/position and full-skill I/O stay fixed.
+    """
+    expert = model.expert
+    expert.requires_grad_(False)
+    for layer in expert.model.transformer_blocks[model.split:]:
+        layer.requires_grad_(True)
+    for module in (expert.action_encoder, expert.action_decoder,
+                   expert.model.norm_out, expert.model.proj_out_1,
+                   expert.model.proj_out_2, expert.vlln, expert.vl_self_attention):
+        module.requires_grad_(True)
+    for module in (model.skill_projection, model.uv_projection,
+                   model.uv_ffn_modulators, model.plan_input, model.plan_head):
+        if module is not None:
+            module.requires_grad_(False)
+
+
 class Reader(nn.Module):
     def __init__(self, width, memory_width, heads=8):
         super().__init__()
@@ -286,7 +307,9 @@ class GrootSkillModel(nn.Module):
             # bypass. Odd self-attention blocks retain their original modules.
             for block in self.expert.model.transformer_blocks[::2]:
                 block.attn1 = nn.Identity()
-        if config.newtask_ft_enabled and config.newtask_ft_freeze_expert:
+        if config.newtask_ft_enabled and getattr(config, "newtask_ft_freeze_skill_core", False):
+            apply_suffix_ft_freeze(self)
+        elif config.newtask_ft_enabled and config.newtask_ft_freeze_expert:
             # Freeze motion parameters, retaining input gradients to adapters.
             for module in (self.expert, self.skill_projection, self.uv_projection,
                            self.uv_ffn_modulators, self.plan_input, self.plan_head):
@@ -309,6 +332,17 @@ class GrootSkillModel(nn.Module):
             if self.aligned:
                 self.expert.vlln.train(mode)
                 self.expert.vl_self_attention.train(mode)
+        elif self.config.newtask_ft_enabled and getattr(self.config, "newtask_ft_freeze_skill_core", False):
+            # Fixed motion blocks retain their PT inference behavior; gradients
+            # still propagate through them to the trainable visual inputs.
+            self.expert.eval()
+            for layer in self.expert.model.transformer_blocks[self.split:]:
+                layer.train(mode)
+            for module in (self.expert.action_encoder, self.expert.action_decoder,
+                           self.expert.model.norm_out, self.expert.model.proj_out_1,
+                           self.expert.model.proj_out_2, self.expert.vlln,
+                           self.expert.vl_self_attention):
+                module.train(mode)
         return self
 
     def coordinates(self, code):
