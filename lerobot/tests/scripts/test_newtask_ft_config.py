@@ -1075,6 +1075,25 @@ def test_skill_core_ft_rejects_conflicting_or_unrelated_modes(tmp_path):
     with pytest.raises(ValueError, match="freeze_skill_core"):
         VSA.build_settings(config)
 
+
+def test_dual_skill_core_ft_keeps_exact_nine_layer_split_and_losses(tmp_path):
+    config = _vsa_setup(tmp_path, label="uv_bspline_denoising_dualbottleneck_pi05vlm_9_9_noproprio_termbn_detach")
+    path = tmp_path / config["warm_start"]["vsa_checkpoint"] / "config.json"
+    source = json.loads(path.read_text())
+    source["visual_bridge_last_n_layers"] = 9
+    path.write_text(json.dumps(source))
+    config["adaptation"] = {"freeze_skill_core": True, "skill_flow_loss": True,
+                            "visual_aux_loss": True, "termination_loss": True}
+    settings = VSA.build_settings(config)
+    assert settings["freeze_skill_core"] and not settings["freeze_expert"]
+    assert settings["trainable_expert_layers"] == 9
+    assert settings["unfreeze_action_head"] and not settings["unfreeze_skill_layers"]
+    assert not settings["train_skill_prefix_only"] and not settings["full_unfreeze"]
+    assert settings["skill_flow_loss"] and settings["skill_flow_active"]
+    assert settings["visual_aux_loss"] and settings["vlm_termination_loss_weight"] == 1.0
+    assert "_skillcore_skillbspline" in settings["run_name"]
+    assert json.loads(path.read_text()) == source
+
 @pytest.mark.parametrize("label", [
     "uv_bspline_skill_denoising_none_wovis_last_pi05vlm",
     "uv_bspline_skill_denoising_none_wovis_nouv_last_pi05vlm",

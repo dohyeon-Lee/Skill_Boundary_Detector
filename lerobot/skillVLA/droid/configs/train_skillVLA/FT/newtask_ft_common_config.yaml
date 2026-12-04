@@ -9,8 +9,8 @@ dataset:
   mean_source: pt              # pt: reuse PT threshold | ft: global mean over this full FT build corpus
   n_episodes: all              # explicit episode_ids below determine the FT subset
   # Similar SBD/code-order group; IDs are 0-based. Enable only one line.
-  episode_ids: [30, 32, 24, 18, 15]  # 5 demos: first five in the similarity-ranked HTML
-  # episode_ids: [30, 32, 24, 18, 15, 36, 20, 27, 31, 33]  # all 10 similar demos
+  # episode_ids: [30, 32, 24, 18, 15]  # 5 demos: first five in the similarity-ranked HTML
+  episode_ids: [30, 32, 24, 18, 15, 36, 20, 27, 31, 33]  # all 10 similar demos
 warm_start:
   # Paths resolve under global outputs_root / skillVLA_PT / <component>.
   # Specify only {run: <PT run name>, checkpoint: "100000"} when selecting.
@@ -28,7 +28,7 @@ fsq: {verify_source: true}     # original PT FSQ and SBD/DP provenance resolve f
 # Component batch/LR/schedule come from its YAML; optional slurm/checkpointing overrides follow LIBERO.
 parallel_training:
   pi05: {enabled: true, target: slurm}
-  vsa: {enabled: false, target: slurm}  # choose VSA adaptation.variant before enabling
+  vsa: {enabled: false, target: slurm}  # enable to include the default skill_prefix VSA FT
   predictor: {enabled: true, target: slurm}
 # ./prepare_dataset.sh --dry-run; ./prepare_dataset.sh --JOB_ID
 # Builds the whole coffee corpus once. The build output name is automatic.

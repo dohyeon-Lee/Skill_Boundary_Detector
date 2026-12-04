@@ -3,8 +3,11 @@
 VSA and Predictor share `newtask_ft_common_config.yaml`. Choose the converted
 dataset name/group, PT checkpoints and training episode IDs there.
 This does not change the global PT/play dataset. No GPU is submitted until all
-inputs validate. VSA `adaptation.variant` is intentionally blank: choose it
-before training. Existing PT checkpoints and outputs are never modified.
+inputs validate. VSA defaults to `adaptation.variant: skill_prefix`, matching
+LIBERO prefix9: train Expert L1–9 and fullskill heads, freeze L10–18, final norm,
+action I/O and shared time/skill/proprio inputs. VLM, vision and enabled auxiliary
+heads retain their normal FT trainability. Existing PT checkpoints and outputs
+are never modified.
 
 ## VSA variants
 
@@ -97,7 +100,8 @@ validate every enabled recipe, or `./run_parallel.sh` to submit them through the
 existing native wrappers. `target` accepts `slurm`, `yonsei` or an existing lab
 GPU allocation ID. Optional per-component `slurm` and `gradient_checkpointing`
 overrides work like LIBERO. Disabled components require no checkpoint or recipe
-selection. VSA stays disabled until its `adaptation.variant` is chosen.
+selection. VSA currently stays disabled in parallel submissions; set its
+`enabled: true` to include the default `skill_prefix` recipe.
 
 Preflight checks that all enabled models use identical episode/frame IDs and
 joint-command/state values before submitting any job. Frozen recipes, global

@@ -1005,6 +1005,8 @@ def apply_newtask_ft_freeze(model: nn.Module, config: SkillExpertConfig) -> dict
     with every Expert layer/head frozen; loss selection is independent.
     Independent-planner skill-core FT additionally opens the last prefix layer
     when it reads start vision, and Action-only I/O/norm; fullskill heads stay frozen.
+    Dual-bottleneck skill-core FT keeps the entire prefix frozen, including its
+    current-vision-connected layers, and trains only the Expert suffix and Action I/O/norm.
     Skill-prefix-only FT instead opens prefix layers and fullskill I/O/heads,
     while keeping the action suffix/head and shared final norm frozen.
     """
@@ -1071,7 +1073,8 @@ def apply_newtask_ft_freeze(model: nn.Module, config: SkillExpertConfig) -> dict
         for layer in expert.model.layers[start:]:
             layer.requires_grad_(True)
     frozen_prefix = start
-    if freeze_skill_core and getattr(config, "uses_skill_prefix_vision", False):
+    if (freeze_skill_core and getattr(config, "uses_skill_prefix_vision", False)
+            and not getattr(config, "uses_dual_bottleneck", False)):
         visual_layer = int(model.start_bridge_layer)
         if visual_layer != start - 1:
             raise ValueError("Skill-core FT requires start vision at the last prefix layer.")

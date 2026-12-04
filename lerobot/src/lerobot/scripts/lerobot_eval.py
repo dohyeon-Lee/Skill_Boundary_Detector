@@ -500,6 +500,15 @@ def eval_policy(
     if max_episodes_rendered > 0 and not videos_dir:
         raise ValueError("If max_episodes_rendered > 0, videos_dir must be provided.")
 
+    failure_first_video_limit = os.environ.get("SBD_EVAL_FAILURE_FIRST_VIDEO_LIMIT")
+    if failure_first_video_limit is not None and max_episodes_rendered > 0:
+        failure_first_video_limit = int(failure_first_video_limit)
+        if failure_first_video_limit < 0:
+            raise ValueError("Failure-first video limit must be nonnegative")
+        max_episodes_rendered = n_episodes
+    else:
+        failure_first_video_limit = None
+
     if not isinstance(policy, PreTrainedPolicy):
         exc = ValueError(
             f"Policy of type 'PreTrainedPolicy' is expected, but type '{type(policy)}' was provided."
@@ -680,6 +689,12 @@ def eval_policy(
     # Wait till all video rendering threads are done.
     for thread in threads:
         thread.join()
+
+    if failure_first_video_limit is not None:
+        from lerobot.utils.eval_video_selection import episode_index, retain_failure_first_videos
+
+        kept = retain_failure_first_videos(videos_dir, all_successes[:n_episodes], failure_first_video_limit)
+        video_paths = [path for path in video_paths if episode_index(path) in kept]
 
     # Compile eval info.
     info = {

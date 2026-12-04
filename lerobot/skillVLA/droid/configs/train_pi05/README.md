@@ -32,8 +32,9 @@ deleting, renumbering or rebuilding the corpus. Output names include a selection
 hash. Standalone recipes without common inheritance can set `pretrained_model` to
 `outputs_DROID/pi05_PT/<run>/checkpoints/100000/pretrained_model`; this loads only
 the PT model weights, with a new FT optimizer, scheduler and W&B run.
-Subset runs use a separate linked-video training view and fit state/action
-normalization only on the selected episodes, without modifying the source data.
+Subset runs use a separate linked-video training view. Dataset-stat mode fits
+state/action normalization only on the selected episodes; pretrained-stat mode
+retains the warm-start checkpoint's statistics. Neither changes the source data.
 
 ## Interface and defaults
 
@@ -73,7 +74,10 @@ has a 15-step prediction horizon. We preserve that interface and horizon:
   the policy/processor and reused at inference. Padding remains fixed at 200.
 - Actions/proprio have 8 real dimensions, padded by pi05 to its 32D internal
   interface. `vla_chunk_size` and `vla_replan_steps` inherit global (15 / 8).
-- Quantile normalization uses the target converted dataset by default.
+- PT defaults to target-dataset quantile normalization; FT defaults to
+  `normalization_stats: pretrained`, preserving the selected play PT checkpoint's
+  state/action quantiles. FT output names append `_ptstats` so dataset-stat runs
+  and their saved training state remain separate.
   PT/FT preparation automatically computes exact action quantiles from the
   selected joint-velocity or absolute joint-position targets across all selected
   frames. `pi05_exact_statistics.json` caches the source fingerprint, action

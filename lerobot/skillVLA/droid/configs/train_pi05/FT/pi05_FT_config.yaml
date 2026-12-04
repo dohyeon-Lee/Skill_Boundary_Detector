@@ -7,7 +7,7 @@ action_space: joint_velocity      # joint_velocity | joint_position (absolute ta
 run_name: ""
 
 training:
-  normalization_stats: dataset    # dataset | pretrained; resume always keeps saved statistics
+  normalization_stats: pretrained # pretrained: keep play PT statistics | dataset: recompute from selected FT episodes
   dataloader: {batch_size: 16, workers: 4}
   optimizer: {base_lr: 2.5e-5}
   gradient_checkpointing: false

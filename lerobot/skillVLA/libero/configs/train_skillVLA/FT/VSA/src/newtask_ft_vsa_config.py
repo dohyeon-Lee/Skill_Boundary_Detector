@@ -252,7 +252,8 @@ def build_settings(config: dict, *, _allow_joint_adaptation: bool = False) -> di
     ):
         raise ValueError("adaptation.train_bridge_layers_and_head requires standalone FT without other Expert freezing modes.")
     if freeze_skill_core and (
-        freeze_expert or _allow_joint_adaptation or label not in UV_BSPLINE_SKILL_LABELS
+        freeze_expert or _allow_joint_adaptation
+        or label not in (*UV_BSPLINE_SKILL_LABELS, *DUAL_BOTTLENECK_NAMES)
     ):
         raise ValueError("adaptation.freeze_skill_core requires standalone independent-planner FT and freeze_expert=false.")
     visual_aux_loss = as_bool(adaptation.get("visual_aux_loss", True))
@@ -461,7 +462,8 @@ def build_settings(config: dict, *, _allow_joint_adaptation: bool = False) -> di
         # The model's actual connection predicate resolves the new mode;
         # the split count alone does not describe sparse `_last` connections.
         "trainable_expert_layers": (18 - int(source.get("visual_bridge_last_n_layers", 1)) if train_skill_prefix_only else "auto" if train_bridge_layers_and_head else 0 if freeze_expert else 18 if full_unfreeze or unfreeze_skill_layers else int(source.get("visual_bridge_last_n_layers", 1))
-                                   + int(freeze_skill_core and label not in UV_BSPLINE_SKILL_WOVIS_LABELS)),
+                                   + int(freeze_skill_core and label in UV_BSPLINE_SKILL_LABELS
+                                         and label not in UV_BSPLINE_SKILL_WOVIS_LABELS)),
         "fsq_path": fsq_path,
         "dino_model_path": dino_model,
         "tokenizer_path": tokenizer,

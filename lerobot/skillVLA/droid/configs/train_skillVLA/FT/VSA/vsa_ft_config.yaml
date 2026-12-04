@@ -2,7 +2,7 @@ newtask_ft_common: true
 stage1_component: VSA
 mode: ft
 adaptation:
-  variant: ""                 # choose: frozen_expert | action_suffix | skill_route | full_unfreeze | frozen_skill_core | skill_prefix | bridge_head
+  variant: skill_prefix         # prefix9: train Expert L1–9/fullskill heads; freeze L10–18/action I/O
   skill_flow_loss: true         # B-spline loss for the current DROID PT; action_suffix requires false
   visual_aux_loss: true
   termination_loss: true

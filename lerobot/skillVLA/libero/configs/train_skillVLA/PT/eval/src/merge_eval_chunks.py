@@ -26,6 +26,9 @@ import json
 import math
 import os
 import re
+import socket
+import time
+import uuid
 from pathlib import Path
 
 # Okabe-Ito subset validated for CVD separation on a light surface; identity is
@@ -93,9 +96,12 @@ def merge(out_dir: Path) -> tuple[dict, list[str]]:
 
 
 def _atomic_write(path: Path, write) -> None:
-    temporary = path.with_name(path.name + ".tmp")
-    write(temporary)
-    temporary.replace(path)
+    temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        write(temporary)
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def draw_chart(
@@ -657,6 +663,32 @@ def run_merge(
     out_dir: Path, *, expected_tasks: int = 0, labels: list[str] | None = None,
 ) -> tuple[dict, list[str]]:
     """Merge every metrics chunk under ``out_dir`` and redraw the charts. Returns (merged, labels)."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    # NFS mounts with local_lock=all make flock local to each node. Atomic mkdir
+    # also serializes readers across nodes, preventing an older partial merge
+    # from publishing after a newer complete one. Never steal an unknown lock.
+    lock = out_dir / ".merge_eval_chunks.lock.d"
+    deadline = time.monotonic() + 1800
+    while True:
+        try:
+            lock.mkdir()
+            break
+        except FileExistsError:
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"Merge lock still held; inspect {lock / 'owner.json'}")
+            time.sleep(0.1)
+    owner = lock / "owner.json"
+    try:
+        owner.write_text(json.dumps({"host": socket.gethostname(), "pid": os.getpid(), "started_at": time.time()}))
+        return _run_merge(out_dir, expected_tasks=expected_tasks, labels=labels)
+    finally:
+        owner.unlink(missing_ok=True)
+        lock.rmdir()
+
+
+def _run_merge(
+    out_dir: Path, *, expected_tasks: int = 0, labels: list[str] | None = None,
+) -> tuple[dict, list[str]]:
     merged, found_labels = merge(out_dir)
     if not merged:
         print(f"merge: no eval_info chunks under {out_dir}; nothing to do.")

@@ -220,6 +220,7 @@ def resolve(cfg):
         name += '_ep' + str(len(episodes)) + '_' + hashlib.sha256(json.dumps(episodes).encode()).hexdigest()[:8]
     name = GROUPS['tagged'](name, cfg)
     if idle['enabled']: name += '_idle'
+    if stage == 'ft' and norm == 'pretrained': name += '_ptstats'
     name = cfg.get('run_name') or name
     if Path(name).name != name or name in {'', '.', '..'}:
         raise ValueError('run_name must be a single folder name')

@@ -1,0 +1,50 @@
+pi05_outputs_root: pi05_PT
+pi05_ft_outputs_root: pi05_FT
+pi_base: models/pi05_base
+pi05_tokenizer: models/paligemma-3b-pt-224-tokenizer
+stage: ft
+ft_dataset: libero_10_selected_ep1_d89fb5921038
+ft_exp: ''
+ft_pretrained_run_name: bs16_libero_90_full_full_base
+ft_pretrained_checkpoint: '100000'
+ft_probe_pt_forgetting: false
+adaptation:
+  freeze_expert: false
+training:
+  normalization_stats: pt
+  dataloader:
+    batch_size: 16
+    workers: 4
+    cpu_threads: 4
+  optimizer:
+    base_lr: 2.5e-05
+  gradient_checkpointing: true
+  schedule:
+    steps: 10000
+    lr_mode: warmup_constant
+    warmup_steps: 500
+    lr_decay_steps: 15000
+    decay_lr: 2.5e-06
+    log_every: 100
+    save_every: 5000
+    save_steps: []
+  keep_checkpoints: 1
+  protect_checkpoints:
+  - 5000
+  - 10000
+logging:
+  wandb:
+    enable: true
+    project: VLA_NewTask_FT
+slurm:
+  gres: gpu:L40S:1
+  cpus: 16
+  memory: 96G
+  time: '48:00:00'
+project_root: /data1/dohyeon/Skill_Boundary_Detector
+outputs_root: outputs_filtered
+pt_outputs_root: outputs_filtered
+ft_dataset_root: dataset_filtered
+ft_episode_selection:
+  episode_selection: per_task
+  n_episodes: 1

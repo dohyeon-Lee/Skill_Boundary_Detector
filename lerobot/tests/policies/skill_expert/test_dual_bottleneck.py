@@ -358,3 +358,44 @@ def test_frozen_expert_ft_keeps_both_towers_and_fullskill_learning(monkeypatch):
         if name in frozen:
             assert p.grad is None
             torch.testing.assert_close(p,frozen[name],rtol=0,atol=0)
+
+
+@pytest.mark.parametrize("checkpoint", [False, True])
+def test_skill_core_ft_trains_exact_action_suffix_and_preserves_fullskill_weights(monkeypatch, checkpoint):
+    from lerobot.configs.uv_fullskill import DUAL_BOTTLENECK_TERM_DETACH_LABEL
+    from lerobot.policies.skill_expert.modeling_skill_expert import apply_newtask_ft_freeze
+
+    model = tiny_vlm_model(
+        monkeypatch, DUAL_BOTTLENECK_TERM_DETACH_LABEL, checkpoint=checkpoint, device="cpu",
+        newtask_ft_enabled=True, newtask_ft_freeze_skill_core=True,
+        newtask_ft_unfreeze_action_head=True, newtask_ft_skill_flow_loss=True,
+        vlm_termination_start_proprio=True,
+    )
+    report = apply_newtask_ft_freeze(model, model.config)
+    assert report == {"frozen_expert_layers": 9, "trainable_expert_layers": 9,
+                      "action_head_trainable": 1}
+    for index, layer in enumerate(model.gemma_expert.model.layers):
+        assert all(p.requires_grad == (index >= 9) for p in layer.parameters())
+    for name in ("bspline_source_norm", "bspline_plan_projection", "bspline_noise_input",
+                 "bspline_proprio_head", "time_mlp_in", "time_mlp_out", "skill_proj"):
+        assert not any(p.requires_grad for p in getattr(model, name).parameters()), name
+    for module in (model.action_in_proj, model.action_out_proj, model.gemma_expert.model.norm):
+        assert all(p.requires_grad for p in module.parameters())
+    frozen = {name: p.detach().clone() for name, p in model.named_parameters() if not p.requires_grad}
+    action_before = model.action_out_proj.weight.detach().clone()
+    images, state, skill, actions, goal = inputs()
+    model._termination_start_state = torch.randn(2, 8)
+    residual = model(images, state, skill, actions, end_pose=goal,
+                     fullskill_target=torch.randn(2, 30, 8))
+    flow = model.take_fullskill_flow_loss()
+    assert flow is not None and torch.isfinite(flow).all()
+    (residual.square().mean() + flow.mean()).backward()
+    for layer in model.gemma_expert.model.layers[9:]:
+        assert any(p.grad is not None and p.grad.abs().sum() > 0 for p in layer.parameters())
+    assert model.action_out_proj.weight.grad.abs().sum() > 0
+    torch.optim.SGD([p for p in model.parameters() if p.requires_grad], lr=.01).step()
+    assert not torch.equal(model.action_out_proj.weight, action_before)
+    for name, p in model.named_parameters():
+        if name in frozen:
+            assert p.grad is None
+            torch.testing.assert_close(p, frozen[name], rtol=0, atol=0)

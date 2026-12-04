@@ -1,0 +1,73 @@
+pi05_outputs_root: pi05_PT
+pi05_ft_outputs_root: pi05_FT
+pi05_tokenizer: models/paligemma-3b-pt-224-tokenizer
+model_defaults:
+  stage: FT
+  checkpoint: '005000'
+models:
+- model_dir: bs16_libero_10_full_1_PT100k_ptstats
+  checkpoint: '005000'
+  stage: FT
+  label: pi05_ptstats_id1_FT5k
+- model_dir: bs16_libero_10_selected_ep1_d89fb5921038_PT100k_ptstats_ep1_pertask
+  checkpoint: '005000'
+  stage: FT
+  label: pi05_ptstats_id6_FT5k
+- model_dir: bs16_libero_10_selected_ep1_10266b22621f_PT100k_new5_id8_20261204_ptstats_ep1_pertask
+  checkpoint: '005000'
+  stage: FT
+  label: pi05_ptstats_id8_FT5k
+- model_dir: bs16_libero_10_selected_ep1_fae25345d976_PT100k_ptstats_ep1_pertask
+  checkpoint: '005000'
+  stage: FT
+  label: pi05_ptstats_id16_FT5k
+- model_dir: bs16_libero_10_selected_ep1_90724289ab9f_PT100k_new5_id18_20261204_ptstats_ep1_pertask
+  checkpoint: '005000'
+  stage: FT
+  label: pi05_ptstats_id18_FT5k
+- model_dir: bs16_libero_10_selected_ep1_8a538e1e53f8_PT100k_new5_id28_20261204_ptstats_ep1_pertask
+  checkpoint: '005000'
+  stage: FT
+  label: pi05_ptstats_id28_FT5k
+- model_dir: bs16_libero_10_selected_ep1_7b740cbd697f_PT100k_new5_id37_20261204_ptstats_ep1_pertask
+  checkpoint: '005000'
+  stage: FT
+  label: pi05_ptstats_id37_FT5k
+output_name: ptstats5k_yonsei_r5_t4-9
+resume: true
+target_task: libero_10
+task_ids:
+- 4
+- 5
+- 6
+- 7
+- 8
+- 9
+n_episodes: 10
+oracle:
+  episode_exact: false
+  dataset_source: libero_10_full_3
+  repeat_episodes: false
+episode_offset: 0
+random_range: 1.0
+eval_num_gpus: 6
+eval_max_workers_per_gpu: 1
+eval_batch_size: 1
+max_parallel_tasks: 1
+n_action_steps: 5
+video:
+  enable: true
+  max_per_task: 5
+  frame_stride: 2
+  fps: 10
+  show_wrist: false
+  grid_columns: 0
+logging:
+  wandb:
+    enable: false
+    project: VLA_NewTask_FT_eval
+slurm:
+  gres: gpu:1
+  cpus: 8
+  memory: 48G
+  time: '4:00:00'
