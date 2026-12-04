@@ -672,6 +672,7 @@ class SkillExpertConfig(PreTrainedConfig):
     skill_predictor_lora_lr_scale: float = 10.0
     skill_predictor_vlm_variant: str = "gemma_2b"
     skill_predictor_image_size: int = 224
+    skill_predictor_uv_coordinate_frame: str = "native_corner"
     skill_predictor_reader_tokens: int = 4
     skill_predictor_reader_depth: int = 2
     skill_predictor_reader_heads: int = 8
@@ -894,6 +895,8 @@ class SkillExpertConfig(PreTrainedConfig):
         self.skill_predictor_mode = renamed["skill_predictor_mode"]
         self.skill_predictor_mode_schema = renamed["skill_predictor_mode_schema"]
         self.skill_predictor_mode = normalize_predictor_mode(self.skill_predictor_mode)
+        if self.skill_predictor_uv_coordinate_frame not in {"native_corner", "letterbox_edge"}:
+            raise ValueError("Unknown skill_predictor_uv_coordinate_frame.")
         # draccus parses CLI values as YAML, where a bare `off` becomes the boolean False ("False").
         if str(self.skill_predictor_end_state_mode).strip().lower() in {"off", "false"}:
             self.skill_predictor_end_state_mode = "off"

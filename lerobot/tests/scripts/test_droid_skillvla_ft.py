@@ -100,6 +100,26 @@ def test_predictor_inherits_contract_and_uses_ft_group(tmp_path):
     assert result['initialization_mode'] == 'ft'
 
 
+@pytest.mark.parametrize('corrected', [False, True])
+def test_predictor_ft_requires_matching_saved_uv_coordinate_frame(tmp_path, corrected):
+    cfg = droid_setup(tmp_path, 'Predictor')
+    for p in tmp_path.glob('dataset/**/meta/info.json'):
+        info = json.loads(p.read_text())
+        info.update(skill_focus_uv_pixel_convention='image_edges_after_letterbox', skill_target_image_size=224)
+        p.write_text(json.dumps(info))
+    if not corrected:
+        with pytest.raises(ValueError, match='retrain the PT Predictor'):
+            AUX.build_settings(cfg)
+        return
+    checkpoint = Path(cfg['warm_start']['predictor_checkpoint']) / 'config.json'
+    policy = json.loads(checkpoint.read_text())
+    policy['skill_predictor_uv_coordinate_frame'] = 'letterbox_edge'
+    checkpoint.write_text(json.dumps(policy))
+    result = AUX.build_settings(cfg)
+    assert result['skill_predictor_uv_coordinate_frame'] == 'letterbox_edge'
+    assert 'uvletterbox' in result['run_name']
+
+
 def test_ft_label_preparation_does_not_require_pending_vsa_weights(tmp_path):
     cfg=droid_setup(tmp_path,'Predictor')
     cfg['warm_start']['vsa_checkpoint']={'run':'not_saved_yet','checkpoint':'100000'}

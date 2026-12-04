@@ -18,9 +18,17 @@ class PredictorTopCrop:
     y: Tensor
     x: Tensor
     model_size: int
+    uv_coordinate_frame: str = "native_corner"
+
+    def __post_init__(self):
+        if self.uv_coordinate_frame not in {"native_corner", "letterbox_edge"}:
+            raise ValueError("Predictor UV frame must be native_corner or letterbox_edge.")
 
     @classmethod
-    def sample(cls, image: Tensor, *, zoom: float, training: bool, model_size: int):
+    def sample(
+        cls, image: Tensor, *, zoom: float, training: bool, model_size: int,
+        uv_coordinate_frame: str = "native_corner",
+    ):
         channels_first = image.shape[1] == 3
         b = image.shape[0]
         h, w = image.shape[-2:] if channels_first else image.shape[1:3]
@@ -33,7 +41,7 @@ class PredictorTopCrop:
         else:
             y = torch.full((b,), (eh - h) // 2, device=image.device, dtype=torch.long)
             x = torch.full((b,), (ew - w) // 2, device=image.device, dtype=torch.long)
-        return cls(h, w, eh, ew, y, x, model_size)
+        return cls(h, w, eh, ew, y, x, model_size, uv_coordinate_frame)
 
     def apply(self, image: Tensor) -> Tensor:
         channels_first = image.shape[1] == 3
@@ -86,7 +94,13 @@ class PredictorTopCrop:
         safe_uv = torch.where(finite[:, None], uv, torch.zeros_like(uv))
         original_clipped = (safe_uv.abs() > 1).any(-1)
         safe_uv = safe_uv.clamp(-1.0, 1.0)
-        pixels = (safe_uv + 1) * span / 2
+        if self.uv_coordinate_frame == "letterbox_edge":
+            # DROID stores UV after the UNaugmented image's letterbox, with
+            # image-edge normalization. Undo that mapping before native crop.
+            pixels = ((safe_uv + 1) * self.model_size / 2 - pad) / resize - .5
+            original_clipped = original_clipped | (pixels < 0).any(-1) | (pixels > span).any(-1)
+        else:
+            pixels = (safe_uv + 1) * span / 2
         cropped = (pixels + .5) * zoom - .5 - offset
         model_pixels = (cropped + .5) * resize - .5 + pad
         model_uv = 2 * model_pixels / (self.model_size - 1) - 1
@@ -104,9 +118,11 @@ class PredictorTopCrop:
         return model_uv, valid
 
     def to_original_uv(self, model_uv: Tensor) -> Tensor:
-        """Invert the actual resize/zoom/crop back to the VSA's original-frame UV."""
+        """Invert crop UV back to the saved VSA UV convention, including padding."""
         uv, span, zoom, offset, resize, pad = self._geometry(model_uv)
         model_pixels = (uv + 1) * (self.model_size - 1) / 2
         cropped = (model_pixels - pad + .5) / resize - .5
         original = (cropped + offset + .5) / zoom - .5
+        if self.uv_coordinate_frame == "letterbox_edge":
+            return 2 * ((original + .5) * resize + pad) / self.model_size - 1
         return 2 * original / span - 1

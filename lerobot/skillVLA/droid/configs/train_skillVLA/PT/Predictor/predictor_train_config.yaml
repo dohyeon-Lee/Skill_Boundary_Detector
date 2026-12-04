@@ -17,14 +17,14 @@ skill_predictor:
 
 training:
   keep_checkpoints: 1
-  protect_checkpoints: [50000, 100000]
+  protect_checkpoints: [10000, 20000, 30000, 40000, 50000]
   hf_checkpoint_sync:
     enabled: true
     repo: Dohyeon-Lee-02/SkillVLA-checkpoints
   dataloader: {batch_size: 16, workers: 8, gpus: 1}
   optimizer: {base_lr: 2.5e-5, predictor_lr_scale: 1.0, grad_clip_norm: 1.0}
   gradient_checkpointing: false
-  schedule: {steps: 100000, lr_mode: warmup_constant, warmup_steps: 1000, log_every: 100, save_every: 10000}
+  schedule: {steps: 50000, lr_mode: warmup_constant, warmup_steps: 1000, log_every: 100, save_every: 10000}
 logging:
   wandb: {enable: true, project: DROID_SkillVLA_PT}
 slurm: {gres: 'gpu:1', cpus: 16, memory: 128G, time: '48:00:00'}

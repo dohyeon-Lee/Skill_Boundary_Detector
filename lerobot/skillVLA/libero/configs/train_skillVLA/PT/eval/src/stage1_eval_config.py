@@ -113,6 +113,7 @@ _PREDICTOR_CHECKPOINT_CONTRACT_FIELDS = (
     "skill_fsq_levels",
     "skill_predictor_vlm_variant",
     "skill_predictor_image_size",
+    "skill_predictor_uv_coordinate_frame",
     "skill_predictor_reader_tokens",
     "skill_predictor_reader_depth",
     "skill_predictor_reader_heads",
@@ -1234,6 +1235,7 @@ def _external_predictor_contract(
         checked_fields = ("skill_vocab_size", "skill_fsq_levels")
         mismatch_label = "skill geometry"
     predictor_defaults = {
+        "skill_predictor_uv_coordinate_frame": "native_corner",
         "skill_predictor_train_vision_encoder": False,
         "skill_predictor_mode": "mode1",
         "skill_predictor_start_proprio": False,
@@ -1281,6 +1283,7 @@ def _validate_skill_head_overlay(
     base = json.loads((predictor_checkpoint / "config.json").read_text())
     skill = json.loads((skill_head_checkpoint / "config.json").read_text())
     for label, source in (("predictor", base), ("skill head", skill)):
+        source.setdefault("skill_predictor_uv_coordinate_frame", "native_corner")
         source.setdefault("skill_predictor_train_vision_encoder", False)
         if not as_bool(source.get("skill_predictor_freeze_vlm", True)) or as_bool(
             source.get("skill_predictor_lora", False)

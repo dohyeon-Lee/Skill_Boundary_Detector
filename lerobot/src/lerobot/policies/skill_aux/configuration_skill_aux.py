@@ -184,6 +184,8 @@ class SkillAuxConfig(PreTrainedConfig):
     skill_predictor_lora_lr_scale: float = 10.0
     skill_predictor_vlm_variant: str = "gemma_2b"
     skill_predictor_image_size: int = 224
+    # UV returned to the VSA: legacy native pixel centers, or calibrated DROID letterbox edges.
+    skill_predictor_uv_coordinate_frame: str = "native_corner"
     skill_predictor_reader_tokens: int = 4
     skill_predictor_reader_depth: int = 2
     skill_predictor_reader_heads: int = 8
@@ -642,6 +644,8 @@ class SkillAuxConfig(PreTrainedConfig):
                     "state_rnn_terminator_end_pos_weight must be positive."
                 )
         if self.train_skill_predictor:
+            if self.skill_predictor_uv_coordinate_frame not in {"native_corner", "letterbox_edge"}:
+                raise ValueError("Unknown skill_predictor_uv_coordinate_frame.")
             self.skill_predictor_mode = validate_predictor_mode(
                 self.skill_predictor_mode,
                 "uv" if self.skill_predictor_focus_uv_enabled else self.skill_predictor_end_state_mode,

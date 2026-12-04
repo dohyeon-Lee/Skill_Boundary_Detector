@@ -115,6 +115,9 @@ def test_fsq_build_preserves_controller_and_uses_real_eef_geometry(evaluated_mod
                     else resolver['build_launch_settings'](params))
         assert settings['pi_base'] == prior
         assert settings['dataset_staging_dereference'] is True
+        if component == 'Predictor':
+            assert settings['skill_predictor_uv_coordinate_frame'] == 'letterbox_edge'
+            assert 'uvletterbox' in settings['run_name']
         assert settings['skip_dataset_staging'] is False
         assert json.loads(settings['droid_idle_filter'])['stage'] == 'PT_' + {'VSA':'VSA', 'Predictor':'PRED'}[component]
         if component == 'VSA':

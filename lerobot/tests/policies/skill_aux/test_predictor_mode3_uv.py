@@ -104,6 +104,63 @@ def test_coordinate_inverse_matches_pixels_in_the_actual_resized_image(size):
         torch.testing.assert_close(crop.to_original_uv(uv), expected, rtol=0, atol=8e-7)
 
 
+@pytest.mark.parametrize("training", [False, True])
+@pytest.mark.parametrize("size", [(180, 320), (181, 319)])
+def test_letterbox_uv_matches_actual_image_pixels_and_vsa_roundtrip(size, training):
+    h, w = size
+    xx = torch.arange(w).float()[None].expand(h, -1) / (w - 1)
+    yy = torch.arange(h).float()[:, None].expand(-1, w) / (h - 1)
+    image = torch.stack((xx, yy, torch.zeros_like(xx)))[None]
+    torch.manual_seed(41)
+    crop = PredictorTopCrop.sample(
+        image, zoom=1.1, training=training, model_size=224,
+        uv_coordinate_frame="letterbox_edge",
+    )
+    rendered = resize_with_pad_torch(crop.apply(image), 224, 224)
+    ratio = max(h, w) / 224
+    rh, rw = int(h / ratio), int(w / ratio)
+    for x, y in [(111, 108), (90, 105), (140, 120)]:
+        # R/G of the REAL interpolated crop encode the original native point.
+        native = rendered[0, :2, y, x] * torch.tensor([w - 1, h - 1])
+        canonical = 2 * (
+            (native + .5) * torch.tensor([rw / w, rh / h])
+            + torch.tensor([(224 - rw) // 2, (224 - rh) // 2])
+        ) / 224 - 1
+        model_uv = torch.tensor([[x, y]]).float() * 2 / 223 - 1
+        torch.testing.assert_close(crop.to_original_uv(model_uv)[0], canonical, rtol=0, atol=6e-7)
+        target, valid, clipped = crop.to_model_uv_with_clipping(canonical[None])
+        assert valid.all() and not clipped.any()
+        torch.testing.assert_close(target, model_uv, rtol=0, atol=6e-7)
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_droid_training_and_public_prediction_share_letterbox_contract(monkeypatch, mode, tmp_path):
+    p = _predictor(monkeypatch, mode)
+    p.config.skill_predictor_uv_coordinate_frame = "letterbox_edge"
+    p.config.save_pretrained(tmp_path)
+    assert PreTrainedConfig.from_pretrained(tmp_path).skill_predictor_uv_coordinate_frame == "letterbox_edge"
+    image = torch.rand(1, 3, 180, 320)
+    uv = torch.tensor([[.2, .12]])
+    crop = p.top_crop(image, training=False)
+    assert crop.uv_coordinate_frame == "letterbox_edge"
+    monkeypatch.setattr(p, "top_crop", lambda *a, **kw: crop)
+    memory, mask = torch.randn(1, 4, 16), torch.zeros(1, 4, dtype=torch.bool)
+    monkeypatch.setattr(p, "reader_memory", lambda *a, **kw: (memory, mask))
+    predicted = nn.Parameter(crop.to_model_uv(uv)[0])
+    monkeypatch.setattr(p, "predict_focus_uv_from_memory", lambda *a: predicted)
+    tokens, token_mask = torch.ones(1, 2, dtype=torch.long), torch.ones(1, 2, dtype=torch.bool)
+    _, metrics = p.loss_with_focus_uv(
+        [image, image], tokens, token_mask, torch.tensor([1]), uv, torch.tensor([True]),
+        previous_skill_code=torch.tensor([-1]),
+    )
+    assert metrics["focus_uv_loss"] == pytest.approx(0, abs=1e-12)
+    p.eval()
+    _, result = p.predict_focus_uv(
+        [image, image], tokens, token_mask, previous_skill_code=torch.tensor([-1]),
+    )
+    torch.testing.assert_close(result, uv, rtol=0, atol=4e-7)
+
+
 @pytest.mark.parametrize("mode", MODES)
 def test_one_draw_is_shared_by_pixels_and_absolute_uv_loss(monkeypatch, mode):
     p = _predictor(monkeypatch, mode)

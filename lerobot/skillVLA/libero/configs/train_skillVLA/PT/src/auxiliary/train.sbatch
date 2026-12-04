@@ -255,6 +255,7 @@ if PYTHONUNBUFFERED=1 PYTORCH_ALLOC_CONF=expandable_segments:True \
     --policy.skill_predictor_lora_lr_scale="${SKILL_PREDICTOR_LORA_LR_SCALE}" \
     --policy.skill_predictor_vlm_variant="${SKILL_PREDICTOR_VLM_VARIANT}" \
     --policy.skill_predictor_image_size="${SKILL_PREDICTOR_IMAGE_SIZE}" \
+    --policy.skill_predictor_uv_coordinate_frame="${SKILL_PREDICTOR_UV_COORDINATE_FRAME:-native_corner}" \
     --policy.skill_predictor_reader_tokens="${SKILL_PREDICTOR_READER_TOKENS}" \
     --policy.skill_predictor_reader_depth="${SKILL_PREDICTOR_READER_DEPTH}" \
     --policy.skill_predictor_reader_heads="${SKILL_PREDICTOR_READER_HEADS}" \

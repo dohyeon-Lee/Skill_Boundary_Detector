@@ -496,6 +496,7 @@ _PREDICTOR_CONTRACT_FIELDS = (
     "tokenizer_max_length",
 )
 _PREDICTOR_OPTIONAL_CONTRACT_DEFAULTS = {
+    "skill_predictor_uv_coordinate_frame": "native_corner",
     "skill_predictor_mode": "mode1",
     "skill_predictor_mode_schema": 2,
     "skill_predictor_freeze_vlm": True,

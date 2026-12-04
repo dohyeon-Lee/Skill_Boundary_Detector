@@ -167,6 +167,8 @@ def _dataset_contract(dataset_dir: Path, run_tag: str) -> dict:
         "action_dim": int(features["action"]["shape"][0]),
         "focus_uv_path": str(info.get("skill_focus_uv_path", "") or info.get("skill_spatial_targets_path", "") or "").strip(),
         "focus_uv_camera": str(info.get("skill_focus_uv_camera", "") or "").strip(),
+        "focus_uv_pixel_convention": str(info.get("skill_focus_uv_pixel_convention", "") or ""),
+        "focus_uv_image_size": int(info.get("skill_target_image_size", 224)),
         "jitter_pmax": jitter_pmax,
         "jitter_max_percent": float(info.get("skill_jitter_max_percent", 0.0)),
         "jitter_gripper_validity": as_bool(
@@ -229,6 +231,7 @@ def _predictor_contract(config: dict, *, state_dim: int = 8) -> dict:
             _at(config, "skill_predictor", "mode", default="mode1")
         ),
         "skill_predictor_image_size": 224,
+        "skill_predictor_uv_coordinate_frame": "native_corner",
         "skill_predictor_reader_tokens": int(
             _at(config, "skill_predictor", "reader", "tokens", default=4)
         ),
@@ -929,6 +932,7 @@ def _checkpoint_predictor_contract(source: dict, checkpoint: Path) -> dict:
     # Checkpoints predating focus-UV/full-VLM probes use the frozen, UV-off
     # defaults.  Keep them valid for FT while preserving any new source values.
     backward_defaults = {
+        "skill_predictor_uv_coordinate_frame": "native_corner",
         "skill_predictor_freeze_vlm": True,
         "skill_predictor_train_vision_encoder": False,
         "skill_predictor_focus_uv_enabled": False,
@@ -1546,6 +1550,20 @@ def build_settings(
                 "Predictor UV supervision requires a SkillVLA run "
                 "built with focus_uv.enabled=true (missing skill_focus_uv_path in info.json)."
             )
+        uv_frame = (
+            "letterbox_edge" if dataset["focus_uv_pixel_convention"] == "image_edges_after_letterbox"
+            else "native_corner"
+        )
+        if initialization_mode == "pt":
+            predictor_contract["skill_predictor_uv_coordinate_frame"] = uv_frame
+        elif predictor_contract["skill_predictor_uv_coordinate_frame"] != uv_frame:
+            raise ValueError(
+                "Predictor UV coordinate contract differs from the FT dataset; "
+                "retrain the PT Predictor with corrected UV geometry before FT."
+            )
+        if (uv_frame == "letterbox_edge"
+                and dataset["focus_uv_image_size"] != predictor_contract["skill_predictor_image_size"]):
+            raise ValueError("Predictor image size differs from the saved letterbox UV size.")
         if not bimanual and predictor_uses_top_crop(predictor_contract["skill_predictor_mode"]) and dataset["focus_uv_camera"] not in {
             "", "agentview",
         } and not (config.get('workflow_domain') == 'droid' and dataset['focus_uv_camera'] == 'exterior_1'):
@@ -1668,7 +1686,10 @@ def build_settings(
             )
         predictor_name = "predictor"
         if predictor_contract["skill_predictor_focus_uv_enabled"]:
-            predictor_name += "_uv"
+            predictor_name += (
+                "_uvletterbox" if predictor_contract["skill_predictor_uv_coordinate_frame"] == "letterbox_edge"
+                else "_uv"
+            )
         elif predictor_contract["skill_predictor_end_state_mode"] == "xyz":
             predictor_name += "_xyz"
         elif predictor_contract["skill_predictor_end_state_mode"] == "full_state":

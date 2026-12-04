@@ -307,6 +307,7 @@ class FrozenVLMSkillPredictor(nn.Module):
             image, zoom=PREDICTOR_TOP_ZOOM,
             training=self.training if training is None else training,
             model_size=self.config.skill_predictor_image_size,
+            uv_coordinate_frame=self.config.skill_predictor_uv_coordinate_frame,
         )
 
     def prepare_top_image(self, image: Tensor, *, top_crop: PredictorTopCrop | None = None) -> Tensor:

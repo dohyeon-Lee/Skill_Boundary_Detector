@@ -666,6 +666,7 @@ _PREDICTOR_CHECKPOINT_CONTRACT_FIELDS = (
     "skill_fsq_levels",
     "skill_predictor_vlm_variant",
     "skill_predictor_image_size",
+    "skill_predictor_uv_coordinate_frame",
     "skill_predictor_reader_tokens",
     "skill_predictor_reader_depth",
     "skill_predictor_reader_heads",
@@ -705,6 +706,7 @@ _PREDICTOR_VLM_ADAPTATION_FIELDS = (
     "skill_predictor_lora_dropout",
 )
 _PREDICTOR_CHECKPOINT_DEFAULTS = {
+    "skill_predictor_uv_coordinate_frame": "native_corner",
     "bimanual_spatial_auxiliary": False,
     # Backward compatibility for predictor checkpoints created before the
     # full-VLM and focus-UV probes existed.
