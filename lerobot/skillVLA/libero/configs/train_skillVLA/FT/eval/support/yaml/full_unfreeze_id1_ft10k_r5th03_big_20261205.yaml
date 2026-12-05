@@ -1,0 +1,73 @@
+eval_batch_size: 1
+eval_max_workers_per_gpu: 1
+eval_num_gpus: 4
+gt_dataset:
+  run: FSQ333_contrastive_2000_ft_grounded
+  skillvla_root: skillvla
+  source: libero_10_selected_ep1_a5ce1db86326
+logging:
+  wandb:
+    enable: false
+    project: VLA_NewTask_FT_eval
+max_parallel_tasks: 1
+model_defaults:
+  expert_xyz_source: auto
+  focus_source: predictor
+  pose_source: auto
+models:
+- advance_mode: own
+  checkpoint: '010000'
+  end_mode: termination
+  external_predictor_checkpoint: '020000'
+  external_predictor_model: /scratch2/mdorazi/Skill_Boundary_Detector/outputs_filtered/skillVLA_FT/Predictor/bs16_FSQ333_contrastive_2000_ft_grounded_libero_90_full_full_libero_10_full_1_predictor_uv_fullvlm_mode2_uvclip_lab/checkpoints/020000/pretrained_model
+  label: full_unfreeze_id1_ft10k_r5_th03
+  model_dir: bs16_libero_90_full_full_FSQ333_contrastive_2000_pt_grounded_UV_run7cd83cebf2_vlmtermGT_k10_s1_pw2_w1_termstartproprio_vlast9_100k_libero_10_selected_ep1_a5ce1db86326_ft_bs16_skillbspline_ep1_pertask_expert_unfreeze_id1_yonsei
+  skill_source: external
+  outputs_root: /scratch2/mdorazi/Skill_Boundary_Detector/.cache/yonsei_launches/20261205-124122-ebe7a77c87/archive_inputs
+n_action_steps: 5
+n_episodes: 10
+oracle:
+  broadcast_single_episode: false
+  episode_exact: false
+  repeat_episodes: false
+output_name: full_unfreeze_id1_ft10k_r5_th03_big_20261205
+resume: true
+seed: 1000
+skill_html: true
+skill_html_train_samples: 5
+slurm:
+  cpus: 8
+  memory: 64G
+  time: '6:00:00'
+target_task: libero_10
+task_ids:
+- 0
+- 1
+- 2
+- 3
+- 4
+- 5
+- 6
+- 7
+- 8
+- 9
+terminator:
+  end_mode: termination
+  end_threshold: 0.3
+  gt_termination_min_fraction: 0.5
+  immediate_replan_on_skill_end: true
+  max_skill_length: 200
+  min_skill_steps: 5
+  reject_same_skill_transition: true
+video:
+  fps: 10
+  frame_stride: 4
+  fullskill_overlay: true
+  grid_columns: 1
+  max_per_task: 5
+  presentation: true
+  presentation_size: 768
+  presentation_tint_alpha: 0.2
+  raw: true
+  record_skill_transitions: true
+  selection: failure_first

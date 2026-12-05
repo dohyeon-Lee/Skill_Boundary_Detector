@@ -648,6 +648,28 @@ def test_training_live_counter_requires_matching_run_and_output(tmp_path):
     assert slurm.training_progress(row, logs)[0]['step'] == 5
 
 
+@pytest.mark.parametrize('saved_micro_step', [None, 32000])
+def test_live_optimizer_clock_overrides_micro_batch_logs_and_checkpoints(tmp_path, saved_micro_step):
+    output = tmp_path / 'model'
+    status = tmp_path / 'training_status.json'
+    live = tmp_path / 'progress' / 'groot-run.json'
+    live.parent.mkdir()
+    live.write_text(json.dumps({'run_id': 'groot-run', 'output': str(output),
+                               'step': 2136, 'total': 10000,
+                               'optimizer_step': 2136, 'native_micro_step': 34176}))
+    if saved_micro_step is not None:
+        checkpoint = output / 'checkpoints/last'
+        (checkpoint / 'pretrained_model').mkdir(parents=True)
+        (checkpoint / 'training_state').mkdir()
+        (checkpoint / 'pretrained_model/train_config.json').write_text('{"steps":160000}')
+        (checkpoint / 'training_state/training_step.json').write_text(
+            json.dumps({'step': saved_micro_step}))
+    row = {**job(), 'outputs': [str(output)], 'status_path': str(status), 'run_id': 'groot-run'}
+    progress = slurm.training_progress(row, {'/log': 'cfg.steps=160000\nstep:34K smpl:34K\n'})[0]
+    assert (progress['step'], progress['total'], progress['approximate']) == (2136, 10000, False)
+    assert progress['source'] == str(live)
+
+
 def test_fsq_initialization_does_not_claim_calibration_is_a_finished_epoch():
     text = ('schedule : epochs=2000\n[FSQ-v3] trajectories=10258 train=9231 val=1027\n'
             '[FSQ-v3] z_head init calibration: samples=9231, codebook 7->54 active\n')

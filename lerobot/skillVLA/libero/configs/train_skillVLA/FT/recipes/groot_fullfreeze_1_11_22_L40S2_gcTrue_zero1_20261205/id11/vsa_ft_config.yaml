@@ -1,0 +1,50 @@
+newtask_ft_common: true
+stage1_component: VSA
+adaptation:
+  freeze_expert: true
+  skill_flow_loss: true
+  visual_aux_loss: true
+  termination_loss: true
+  train_dino: true
+  train_skill_prefix_only: false
+  freeze_skill_core: false
+training:
+  dataloader:
+    batch_size: 8
+    workers: 2
+    gpus: 2
+  optimizer:
+    base_lr: 1.6e-05
+  gradient_checkpointing: true
+  keep_checkpoints: 1
+  protect_checkpoints:
+  - 5000
+  - 10000
+  schedule:
+    steps: 10000
+    lr_mode: warmup_constant
+    warmup_steps: 500
+    log_every: 100
+    save_every: 5000
+  vsa_debug:
+    every: 2000
+    initial:
+    - 1
+    - 100
+logging:
+  wandb:
+    enable: true
+    project: VLA_NewTask_FT
+slurm:
+  gres: gpu:2
+  cpus: 16
+  memory: 128G
+  time: '48:00:00'
+run:
+  suffix: expert_frozenall_id11_ddp2_bs8_gcTrue_zero1_20261205
+warm_start:
+  backend_sources:
+    groot_integrate:
+      vsa_checkpoint:
+        run: bs16_libero_90_full_full_FSQ333_contrastive_2000_pt_grounded_UV_B_runa7138db878__vlmtermGT_k10_s1_pw2_w1_termstartproprio_vlast9_base_n17opt_bf16_heads4_ln_uvffn_aligned1_gatedbridge_h8_g0p01_proprio8_groot_integrate
+        checkpoint: '100000'

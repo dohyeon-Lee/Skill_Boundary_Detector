@@ -14,15 +14,15 @@ dataset:
   # episode_ids: [30, 32, 24, 18, 15, 36, 20, 27, 31, 33]  # all 10 similar demos
 warm_start:
   # Paths resolve under global outputs_root / skillVLA_PT / <component>.
-  # Specify only {run: <PT run name>, checkpoint: "100000"} when selecting.
-  # Corrected TCP150 play PT. Submission requires its completed 100k checkpoint.
+  # Select each component's PT run and exact saved step.
+  # pi05/VSA use 100k; Predictor uses the corrected UV-letterbox PT at 40k.
   pi05_checkpoint: {run: bs16_play_data_noops_from_pi05_droid_idle, checkpoint: "100000"}
   vsa_checkpoint:
     run: bs16_play_data_noops_joint_velocity_FSQ333_delta_pose_actual_2000_pt_tcp150_UV_Bspline_denoising_dualbottleneck_pi05vlm_9_9_noproprio_termbn_detach_vlmtermGT_k10_s1_pw2_w1_termstartproprio_vlast9_eefpose_base
     checkpoint: "100000"
   predictor_checkpoint:
-    run: bs16_FSQ333_delta_pose_actual_2000_pt_tcp150_play_data_noops_joint_velocity_predictor_uv_fullvlm_mode2_uvclip
-    checkpoint: "100000"
+    run: bs16_FSQ333_delta_pose_actual_2000_pt_tcp150_play_data_noops_joint_velocity_predictor_uvletterbox_fullvlm_mode2_uvclip
+    checkpoint: "040000"
 fsq: {verify_source: true}     # original PT FSQ and SBD/DP provenance resolve from the warm-start checkpoint
 # ./run_parallel.sh --plan: preflight only; ./run_parallel.sh: submit enabled components.
 # target: slurm (new job) | yonsei | existing lab GPU allocation ID.

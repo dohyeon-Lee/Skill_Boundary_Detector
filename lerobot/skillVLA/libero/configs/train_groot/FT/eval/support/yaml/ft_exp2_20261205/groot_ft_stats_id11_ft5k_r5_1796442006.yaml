@@ -1,0 +1,56 @@
+baseline: groot
+runtime:
+  venv: .venv_groot_lerobot
+  source: third_party/lerobot_groot
+model_defaults:
+  stage: FT
+  checkpoint: '005000'
+models:
+- model_dir: bs16_libero_90_full_full_lab_lr_n1_7_lerobot_100000_libero_10_selected_ep1_5b667da5ff5d_ft_bs16_full_full_ftstats_id11_20261204_n1_7_lerobot
+  checkpoint: '005000'
+  label: groot_ft_stats_id11_ft5k_r5
+  stage: FT
+output_name: ft_exp2_groot_ft_stats_id11_ft5k_r5_1796442006
+resume: true
+target_task: libero_10
+task_ids:
+- 0
+- 1
+- 2
+- 3
+- 4
+- 5
+- 6
+- 7
+- 8
+- 9
+oracle:
+  episode_exact: false
+  dataset_source: libero_10_selected_ep1_5b667da5ff5d
+  repeat_episodes: false
+episode_offset: 0
+seed: 1000
+eval_num_gpus: 4
+eval_max_workers_per_gpu: 1
+n_episodes: 10
+eval_batch_size: 1
+max_parallel_tasks: 1
+n_action_steps: 5
+worker_timeout: 900
+video:
+  enable: true
+  max_per_task: 5
+  frame_stride: 2
+  fps: 10
+  show_wrist: false
+  grid_columns: 0
+  selection: failure_first
+logging:
+  wandb:
+    enable: false
+    project: VLA_eval
+slurm:
+  gres: gpu:1
+  cpus: 8
+  memory: 64G
+  time: '6:00:00'

@@ -1,0 +1,47 @@
+skillvla_backbone: groot_integrate
+groot_training:
+  use_bf16: true
+  optimizer:
+    base_lr: 1.6e-05
+    betas:
+    - 0.9
+    - 0.999
+    eps: 1.0e-08
+    weight_decay: 1.0e-05
+    grad_clip_norm: 1.0
+  schedule:
+    lr_mode: warmup_constant
+    warmup_steps: 500
+run:
+  common_suffix: ''
+dataset:
+  skillvla_root: skillvla
+  source: libero_10_selected_ep1_74e72b333934
+  run: FSQ333_contrastive_2000_ft_grounded
+  relabeled: ''
+  prepare_selected: false
+  pca_source: ft
+  mean_source: pt
+  episode_selection: per_task
+  n_episodes: 1
+  episode_ids: []
+  combination_seed: 42
+  n_combinations: 40
+  combination_id: []
+warm_start:
+  pi05_checkpoint:
+    run: bs16_libero_90_full_full_base
+    checkpoint: '100000'
+  vsa_checkpoint:
+    run: bs16_libero_90_full_full_FSQ333_contrastive_2000_pt_grounded_UV_Bspline_denoising_dualbottleneck_pi05vlm_9_9_noproprio_termbn_detach_vlmtermGT_k10_s1_pw2_w1_termstartproprio_vlast9
+    checkpoint: '100000'
+  predictor_checkpoint:
+    run: bs16_FSQ333_contrastive_2000_pt_grounded_libero_90_full_full_predictor_uv_fullvlm_mode2_uvclip
+    checkpoint: '100000'
+  backend_sources:
+    groot_integrate:
+      vsa_checkpoint:
+        run: bs16_libero_90_full_full_FSQ333_contrastive_2000_pt_grounded_UV_B_runa7138db878__vlmtermGT_k10_s1_pw2_w1_termstartproprio_vlast9_base_n17opt_bf16_heads4_ln_uvffn_aligned1_gatedbridge_h8_g0p01_proprio8_groot_integrate
+        checkpoint: '100000'
+fsq:
+  verify_source: true

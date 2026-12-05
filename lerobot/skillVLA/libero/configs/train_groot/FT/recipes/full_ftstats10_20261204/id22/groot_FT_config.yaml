@@ -29,10 +29,10 @@ training:
   tuning: full
   dataloader:
     batch_size: 16
-    micro_batch_size: 1
+    micro_batch_size: 16
     workers: 2
     gpus: 1
-  gradient_checkpointing: true
+  gradient_checkpointing: false
   optimizer:
     base_lr: 1.6e-05
   schedule:

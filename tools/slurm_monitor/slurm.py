@@ -225,7 +225,10 @@ def training_progress(job, logs):
             if (live.get("run_id") == job["run_id"] and live.get("output") == output
                     and type(live.get("step")) is int and type(live.get("total")) is int
                     and 0 <= live["step"] <= live["total"] and live["total"] > 0):
-                candidates.append((live["step"], False, str(live_path)))
+                # This exact run/output counter defines the trainer's progress
+                # clock. Logs/checkpoints may count micro-batches instead of
+                # optimizer updates, so their larger numbers are incomparable.
+                candidates = [(live["step"], False, str(live_path))]
                 total = live["total"]
         latest = max(candidates, key=lambda row: (row[0], row[1])) if candidates else (None, False, "")
         step, approximate, source = latest
